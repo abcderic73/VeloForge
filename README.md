@@ -1,6 +1,6 @@
 # VeloForge — Browser Cycling Trainer Studio
 
-A zero-build-step, browser-based indoor cycling training app powered by the **Web Bluetooth API**, **HTML5 Canvas**, **Web Audio API**, and **IndexedDB** — ready to host directly on **GitHub Pages**.
+A zero-build-step, browser-based indoor cycling training app powered by the **Web Bluetooth API**, **HTML5 Canvas**, **Web Audio API**, and **IndexedDB**.
 
 ## Features
 
