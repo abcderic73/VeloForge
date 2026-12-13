@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "VeloForge — Cycling Trainer Studio",
+  "short_name": "VeloForge",
+  "description": "Browser-based BLE smart trainer, structured workout player, GPX route simulator with virtual shifting, and .FIT/.TCX ride recorder.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090d14",
+  "theme_color": "#0b0f17",
+  "categories": ["fitness", "sports", "utilities"],
+  "icons": [
+    {
+      "src": "veloforge-logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "veloforge-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

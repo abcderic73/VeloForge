@@ -1,0 +1,195 @@
+// ============================================================================
+// Athlete Profile, Training Zones & Backup Settings View
+// ============================================================================
+
+import { POWER_ZONES, HR_ZONES } from '../config.js';
+import { db } from '../storage/db.js';
+
+export class SettingsView {
+  constructor(container, app) {
+    this.container = container;
+    this.app = app;
+  }
+
+  render() {
+    const s = this.app.settings;
+    const ftp = s.ftp || 250;
+    const maxHr = s.maxHr || 190;
+
+    this.container.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Athlete Profile & Preferences</h3>
+              <div class="card-sub">Saved locally in your browser via IndexedDB.</div>
+            </div>
+            <button class="btn btn-primary" id="set-btn-save">💾 Save Settings</button>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="set-ftp">Functional Threshold Power (FTP, Watts)</label>
+              <input class="input mono" type="number" id="set-ftp" min="50" max="600" value="${s.ftp}" />
+              <span class="field-hint">Scales all workout targets, zones, IF, and TSS.</span>
+            </div>
+            <div class="field">
+              <label for="set-weight">Rider Weight (kg)</label>
+              <input class="input mono" type="number" step="0.5" id="set-weight" min="35" max="200" value="${s.weightKg}" />
+              <span class="field-hint">Used for W/kg and virtual speed physics.</span>
+            </div>
+            <div class="field">
+              <label for="set-maxhr">Max Heart Rate (bpm)</label>
+              <input class="input mono" type="number" id="set-maxhr" min="120" max="230" value="${s.maxHr}" />
+            </div>
+            <div class="field">
+              <label for="set-resthr">Resting Heart Rate (bpm)</label>
+              <input class="input mono" type="number" id="set-resthr" min="30" max="110" value="${s.restingHr}" />
+            </div>
+            <div class="field">
+              <label for="set-wheel">Wheel Circumference (mm)</label>
+              <input class="input mono" type="number" id="set-wheel" min="1500" max="2500" value="${s.wheelCircumferenceMm}" />
+              <span class="field-hint">700x25c ≈ 2105 mm, 700x28c ≈ 2136 mm</span>
+            </div>
+            <div class="field">
+              <label for="set-smooth">Power Display Smoothing</label>
+              <select class="select" id="set-smooth">
+                <option value="1" ${s.powerSmoothingSec === 1 ? 'selected' : ''}>1s (Instant)</option>
+                <option value="3" ${s.powerSmoothingSec === 3 ? 'selected' : ''}>3s Average (Recommended)</option>
+                <option value="10" ${s.powerSmoothingSec === 10 ? 'selected' : ''}>10s Average</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="set-units">Display Units</label>
+              <select class="select" id="set-units">
+                <option value="metric" ${s.units === 'metric' ? 'selected' : ''}>Metric (km/h, km)</option>
+                <option value="imperial" ${s.units === 'imperial' ? 'selected' : ''}>Imperial (mph, mi)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Ride Helpers</label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:500;margin-top:4px;cursor:pointer">
+                <input type="checkbox" id="set-audio" ${s.audioCues ? 'checked' : ''} />
+                Interval countdown audio cues
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:500;margin-top:6px;cursor:pointer">
+                <input type="checkbox" id="set-wakelock" ${s.wakeLock ? 'checked' : ''} />
+                Keep screen awake during rides (Wake Lock)
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Power & HR Zones Reference -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Coggan Power Zones (FTP: ${ftp} W)</h3>
+            </div>
+            <table class="zone-table">
+              <thead><tr><th>Zone</th><th>Name</th><th>% FTP</th><th>Watts</th></tr></thead>
+              <tbody>
+                ${POWER_ZONES.map((z) => {
+                  const lo = z.minPct === 0 ? 0 : Math.round((ftp * z.minPct) / 100);
+                  const hi = z.maxPct > 500 ? '∞' : Math.round((ftp * z.maxPct) / 100);
+                  return `
+                    <tr>
+                      <td><span class="zone-pill" style="background:${z.color}">${z.key}</span></td>
+                      <td>${z.name}</td>
+                      <td class="mono">${z.maxPct > 500 ? `>${z.minPct - 1}%` : `${z.minPct}–${z.maxPct}%`}</td>
+                      <td class="mono">${hi === '∞' ? `>${lo} W` : `${lo}–${hi} W`}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Heart Rate Zones (Max: ${maxHr} bpm)</h3>
+            </div>
+            <table class="zone-table">
+              <thead><tr><th>Zone</th><th>Name</th><th>% Max HR</th><th>BPM</th></tr></thead>
+              <tbody>
+                ${HR_ZONES.map((z) => {
+                  const lo = Math.round((maxHr * z.minPct) / 100);
+                  const hi = Math.round((maxHr * z.maxPct) / 100);
+                  return `
+                    <tr>
+                      <td><span class="zone-pill" style="background:${z.color}">${z.key}</span></td>
+                      <td>${z.name}</td>
+                      <td class="mono">${z.minPct}–${z.maxPct}%</td>
+                      <td class="mono">${lo}–${hi} bpm</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Local Backup / Restore -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Local Data Backup</h3>
+              <div class="card-sub">Export or restore your settings, custom workouts, and ride history as JSON.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-ghost btn-sm" id="set-btn-export">⬇ Export JSON Backup</button>
+              <button class="btn btn-ghost btn-sm" id="set-btn-import">⬆ Restore Backup</button>
+              <input type="file" id="set-file-import" accept=".json" class="hidden" />
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.container.querySelector('#set-btn-save').addEventListener('click', async () => {
+      const next = {
+        ftp: Math.max(50, Number(this.container.querySelector('#set-ftp').value) || 250),
+        weightKg: Math.max(35, Number(this.container.querySelector('#set-weight').value) || 75),
+        maxHr: Math.max(120, Number(this.container.querySelector('#set-maxhr').value) || 190),
+        restingHr: Math.max(30, Number(this.container.querySelector('#set-resthr').value) || 55),
+        wheelCircumferenceMm: Math.max(1500, Number(this.container.querySelector('#set-wheel').value) || 2105),
+        powerSmoothingSec: Number(this.container.querySelector('#set-smooth').value) || 3,
+        units: this.container.querySelector('#set-units').value,
+        audioCues: this.container.querySelector('#set-audio').checked,
+        wakeLock: this.container.querySelector('#set-wakelock').checked,
+      };
+      await this.app.updateSettings(next);
+      this.render();
+    });
+
+    this.container.querySelector('#set-btn-export').addEventListener('click', async () => {
+      const backup = await db.exportBackup();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `veloforge-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 200);
+      this.app.toast('Exported full JSON backup.', 'success');
+    });
+
+    const importFile = this.container.querySelector('#set-file-import');
+    this.container.querySelector('#set-btn-import').addEventListener('click', () => importFile.click());
+    importFile.addEventListener('change', async () => {
+      const file = importFile.files?.[0];
+      if (!file) return;
+      try {
+        const json = JSON.parse(await file.text());
+        await db.importBackup(json);
+        await this.app.reloadAllFromDb();
+        this.app.toast('Backup restored successfully!', 'success');
+        this.render();
+      } catch (err) {
+        this.app.toast(`Restore failed: ${err.message}`, 'error');
+      } finally {
+        importFile.value = '';
+      }
+    });
+  }
+}

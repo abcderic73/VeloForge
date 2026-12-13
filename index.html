@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>VeloForge — Browser Cycling Trainer</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="veloforge-logo.png" />
+  <link rel="apple-touch-icon" href="veloforge-logo.png" />
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+            <path d="M4 22L11 9L17 18L22 11L28 22" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="22" cy="11" r="2.5" fill="#22c55e"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">VeloForge</div>
+          <div class="brand-sub">BLE Trainer Studio</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Main navigation">
+        <button class="nav-btn active" data-view="ride">
+          <span class="nav-icon">⚡</span>
+          <span>Ride</span>
+        </button>
+        <button class="nav-btn" data-view="workouts">
+          <span class="nav-icon">📊</span>
+          <span>Workouts</span>
+        </button>
+        <button class="nav-btn" data-view="routes">
+          <span class="nav-icon">🗺️</span>
+          <span>Routes</span>
+        </button>
+        <button class="nav-btn" data-view="builder">
+          <span class="nav-icon">🛠️</span>
+          <span>Builder</span>
+        </button>
+        <button class="nav-btn" data-view="history">
+          <span class="nav-icon">📁</span>
+          <span>History</span>
+        </button>
+        <button class="nav-btn" data-view="sensors">
+          <span class="nav-icon">📡</span>
+          <span>Sensors</span>
+          <span class="nav-badge" id="nav-sensor-count">0</span>
+        </button>
+        <button class="nav-btn" data-view="settings">
+          <span class="nav-icon">⚙️</span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill" id="sidebar-sim-pill" title="Toggle virtual trainer simulator">
+          <span class="dot" id="sidebar-sim-dot"></span>
+          <span id="sidebar-sim-label">Simulator Off</span>
+        </div>
+        <div class="ftp-chip" id="sidebar-ftp-chip">FTP: 250 W</div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 class="view-title" id="view-title">Ride Dashboard</h1>
+          <span class="recording-badge hidden" id="topbar-rec-badge">
+            <span class="rec-dot"></span>
+            <span id="topbar-rec-time">00:00:00</span>
+          </span>
+        </div>
+        <div class="topbar-right">
+          <div class="sensor-pills" id="topbar-sensor-pills">
+            <button class="mini-sensor-pill" data-goto="sensors" id="pill-trainer" title="Smart Trainer">
+              <span class="dot"></span><span>Trainer</span>
+            </button>
+            <button class="mini-sensor-pill" data-goto="sensors" id="pill-hr" title="Heart Rate Monitor">
+              <span class="dot"></span><span>HR</span>
+            </button>
+            <button class="mini-sensor-pill" data-goto="sensors" id="pill-power" title="Power Meter">
+              <span class="dot"></span><span>PWR</span>
+            </button>
+            <button class="mini-sensor-pill" data-goto="sensors" id="pill-csc" title="Speed / Cadence">
+              <span class="dot"></span><span>CSC</span>
+            </button>
+          </div>
+          <button class="btn btn-sm btn-primary hidden" id="btn-install-pwa" title="Install VeloForge as a standalone app">
+            ⬇ Install App
+          </button>
+          <button class="btn btn-sm btn-ghost" id="btn-quick-sim" title="Start or stop built-in virtual trainer simulator">
+            🎮 Simulator
+          </button>
+        </div>
+      </header>
+
+      <!-- Views Container -->
+      <div class="views-container">
+        <section class="view active" id="view-ride"></section>
+        <section class="view" id="view-workouts"></section>
+        <section class="view" id="view-routes"></section>
+        <section class="view" id="view-builder"></section>
+        <section class="view" id="view-history"></section>
+        <section class="view" id="view-sensors"></section>
+        <section class="view" id="view-settings"></section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal Backdrop -->
+  <div class="modal-backdrop hidden" id="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" id="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Modal</h2>
+        <button class="icon-btn" id="modal-close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
