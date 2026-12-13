@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS = {
   audioCues: true,
   wakeLock: true,
   units: 'metric',            // metric (km/h) or imperial (mph)
+  theme: 'dark',              // 'dark' | 'light'
   passiveDualRecord: false,   // Read-only FTMS mode for dual-recording alongside Zwift
   virtualGearPreset: 'zwift-24', // zwift-24 | sram-flat | sram-rolling | sram-climbing
   trainerDifficultyPct: 50,   // 0..100% road gradient scaling for GPX simulation

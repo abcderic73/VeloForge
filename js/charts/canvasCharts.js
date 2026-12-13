@@ -8,6 +8,23 @@
 
 import { getPowerZone, getPowerZoneByFraction, formatDuration } from '../utils/metrics.js';
 
+function isLightTheme() {
+  return document.documentElement.dataset.theme === 'light';
+}
+
+function chartPalette() {
+  const light = isLightTheme();
+  return {
+    grid: light ? 'rgba(15, 23, 42, 0.1)' : 'rgba(148, 163, 184, 0.1)',
+    label: light ? 'rgba(51, 65, 85, 0.82)' : 'rgba(148, 163, 184, 0.7)',
+    ftpLine: light ? 'rgba(15, 23, 42, 0.25)' : 'rgba(255, 255, 255, 0.14)',
+    blockBorder: light ? 'rgba(255, 255, 255, 0.8)' : 'rgba(9, 13, 20, 0.7)',
+    trace: light ? '#0f172a' : '#f8fafc',
+    guide: light ? 'rgba(15, 23, 42, 0.45)' : 'rgba(248, 250, 252, 0.55)',
+    courseBase: light ? 'rgba(100, 116, 139, 0.35)' : 'rgba(148, 163, 184, 0.35)',
+  };
+}
+
 function prepCanvas(canvas) {
   if (!canvas) return null;
   const rect = canvas.getBoundingClientRect();
@@ -48,8 +65,9 @@ export function drawWorkoutThumb(canvas, segments, ftp = 250, options = {}) {
   maxFrac = Math.min(2.2, maxFrac * 1.08);
 
   // FTP reference line (1.0)
+  const pal = chartPalette();
   const ftpY = padTop + plotH * (1 - 1.0 / maxFrac);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.strokeStyle = pal.ftpLine;
   ctx.setLineDash([4, 4]);
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -78,13 +96,13 @@ export function drawWorkoutThumb(canvas, segments, ftp = 250, options = {}) {
     ctx.fillStyle = seg.freeRide ? 'rgba(148, 163, 184, 0.25)' : hexAlpha(zone.color, 0.78);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(9, 13, 20, 0.7)';
+    ctx.strokeStyle = pal.blockBorder;
     ctx.lineWidth = 1;
     ctx.stroke();
   }
 
   if (options.showFtpLabel) {
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.65)';
+    ctx.fillStyle = pal.label;
     ctx.font = '10px monospace';
     ctx.fillText(`FTP ${ftp}W`, padX + 4, Math.max(12, ftpY - 4));
   }
@@ -117,8 +135,9 @@ export function drawWorkoutLiveChart(canvas, { segments, totalDuration, elapsedS
   maxWatts = Math.ceil(maxWatts / 50) * 50;
 
   // Horizontal grid lines
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+  const pal = chartPalette();
+  ctx.strokeStyle = pal.grid;
+  ctx.fillStyle = pal.label;
   ctx.font = '10px monospace';
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
@@ -178,7 +197,7 @@ export function drawWorkoutLiveChart(canvas, { segments, totalDuration, elapsedS
 
   // Recorded live power trace
   if (samples && samples.length > 1) {
-    ctx.strokeStyle = '#f8fafc';
+    ctx.strokeStyle = pal.trace;
     ctx.lineWidth = 2;
     ctx.beginPath();
     let started = false;

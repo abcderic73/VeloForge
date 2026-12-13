@@ -153,6 +153,7 @@ class VeloForgeApp {
       this.rides = rides;
       this.customRoutes = routes;
       audioCues.setEnabled(this.settings.audioCues);
+      this.applyTheme(this.settings.theme || localStorage.getItem('veloforge_theme') || 'dark');
       await this.devices.setPassiveMode(Boolean(this.settings.passiveDualRecord));
       this.routeEngine.setGearboxPreset(this.settings.virtualGearPreset || 'zwift-24');
       this.routeEngine.setTrainerDifficulty(this.settings.trainerDifficultyPct ?? 50);
@@ -181,6 +182,9 @@ class VeloForgeApp {
     };
     document.getElementById('btn-quick-sim').addEventListener('click', toggleSim);
     document.getElementById('sidebar-sim-pill').addEventListener('click', toggleSim);
+
+    // Light / Dark theme toggle
+    document.getElementById('btn-theme-toggle').addEventListener('click', () => this.toggleTheme());
 
     // Modal close
     document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
@@ -726,6 +730,25 @@ class VeloForgeApp {
     );
     if (this.currentView === 'ride') this.views.ride.render();
     if (this.currentView === 'sensors') this.views.sensors.render();
+  }
+
+  applyTheme(theme = 'dark') {
+    const mode = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = mode;
+    try { localStorage.setItem('veloforge_theme', mode); } catch {}
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', mode === 'light' ? '#f8fafc' : '#0b0f17');
+    const btn = document.getElementById('btn-theme-toggle');
+    if (btn) btn.textContent = mode === 'light' ? '🌙 Dark' : '☀️ Light';
+  }
+
+  async toggleTheme() {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    this.settings.theme = next;
+    this.applyTheme(next);
+    await db.saveSettings(this.settings);
+    // Re-render current view so Canvas charts pick up light/dark grid & trace colors immediately
+    if (this.views[this.currentView]) this.views[this.currentView].render();
   }
 
   async updateSettings(nextSettings) {
