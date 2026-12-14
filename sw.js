@@ -4,7 +4,7 @@
 // online), falling back seamlessly to cached files when offline.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v4';
+const CACHE_NAME = 'veloforge-v5';
 
 const APP_ASSETS = [
   './',
@@ -43,7 +43,9 @@ const APP_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(APP_ASSETS.map((url) => new Request(url, { cache: 'no-cache' })))
+    )
   );
   self.skipWaiting();
 });
@@ -61,11 +63,12 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   // Only handle same-origin GET requests (leave external APIs like Open-Meteo untouched)
   if (req.method !== 'GET') return;
+  if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((networkRes) => {
         if (networkRes && networkRes.status === 200) {
           const copy = networkRes.clone();
