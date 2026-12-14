@@ -786,6 +786,7 @@ class VeloForgeApp {
     this.settings = { ...this.settings, ...nextSettings };
     await db.saveSettings(this.settings);
     audioCues.setEnabled(this.settings.audioCues);
+    this.devices._recomputeTelemetry();
     this._updateChrome();
     this.toast('Settings saved!', 'success');
   }

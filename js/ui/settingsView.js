@@ -67,6 +67,14 @@ export class SettingsView {
               </select>
             </div>
             <div class="field">
+              <label for="set-speed-source">Speed &amp; Distance Calculation</label>
+              <select class="select" id="set-speed-source">
+                <option value="virtual" ${(s.speedSource || 'virtual') === 'virtual' ? 'selected' : ''}>Virtual Speed — Power-Based (Recommended)</option>
+                <option value="sensor" ${s.speedSource === 'sensor' ? 'selected' : ''}>Trainer / Wheel Sensor (Raw Flywheel)</option>
+              </select>
+              <span class="field-hint">Power-based speed works consistently with Zwift Cog single-gear setups and traditional cassettes alike.</span>
+            </div>
+            <div class="field">
               <label>Ride Helpers</label>
               <label style="display:flex;align-items:center;gap:8px;font-weight:500;margin-top:4px;cursor:pointer">
                 <input type="checkbox" id="set-audio" ${s.audioCues ? 'checked' : ''} />
@@ -155,6 +163,7 @@ export class SettingsView {
         wheelCircumferenceMm: Math.max(1500, Number(this.container.querySelector('#set-wheel').value) || 2105),
         powerSmoothingSec: Number(this.container.querySelector('#set-smooth').value) || 3,
         units: this.container.querySelector('#set-units').value,
+        speedSource: this.container.querySelector('#set-speed-source').value,
         audioCues: this.container.querySelector('#set-audio').checked,
         wakeLock: this.container.querySelector('#set-wakelock').checked,
       };

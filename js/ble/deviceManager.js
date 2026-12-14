@@ -293,9 +293,16 @@ export class DeviceManager {
       cadenceSource = 'Simulator';
     }
 
-    // Priority for Speed: CSC Wheel > FTMS Trainer > Physics estimate from Power
+    // Speed calculation:
+    // - 'virtual' (default): gear-independent physics from watts + rider weight + grade
+    //   (ideal for Zwift Cog / ERG workouts; falls back to wheel/trainer speed if no power source).
+    // - 'sensor': raw CSC wheel speed > FTMS trainer flywheel speed > Simulator > physics fallback.
+    const speedSource = settings.speedSource || 'virtual';
     let speedKmh = 0;
-    if (this.cscSensor.connected && this._isFresh('csc') && s.csc.speedKmh != null) {
+    if (speedSource === 'virtual' && powerSource !== null) {
+      const grade = this.mode === 'sim' ? this.gradePct : 0;
+      speedKmh = power > 0 ? estimateSpeedKmh(power, settings.weightKg || 75, grade) : 0;
+    } else if (this.cscSensor.connected && this._isFresh('csc') && s.csc.speedKmh != null) {
       speedKmh = s.csc.speedKmh;
     } else if (this.trainer.connected && this._isFresh('trainer') && s.trainer.speedKmh != null && s.trainer.speedKmh > 0) {
       speedKmh = s.trainer.speedKmh;

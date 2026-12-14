@@ -57,6 +57,7 @@ export const DEFAULT_SETTINGS = {
   passiveDualRecord: false,   // Read-only FTMS mode for dual-recording alongside Zwift
   virtualGearPreset: 'zwift-24', // zwift-24 | sram-flat | sram-rolling | sram-climbing
   trainerDifficultyPct: 50,   // 0..100% road gradient scaling for GPX simulation
+  speedSource: 'virtual',     // 'virtual' (power-based physics) | 'sensor' (raw trainer/wheel speed)
 };
 
 export { BUILTIN_WORKOUTS } from './workouts/library.js';
