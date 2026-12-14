@@ -6,11 +6,45 @@ import { expandWorkoutBlocks, parseWorkoutFile, serializeToZWO } from '../workou
 import { summarizeWorkoutSegments, formatDurationLong } from '../utils/metrics.js';
 import { drawWorkoutThumb } from '../charts/canvasCharts.js';
 
+const DURATION_BUCKETS = [
+  { id: 'all',  label: 'All Lengths', match: () => true },
+  { id: '30',   label: '≤30m',        match: (sec) => sec <= 32 * 60 },
+  { id: '45',   label: '45m',         match: (sec) => sec > 32 * 60 && sec <= 52 * 60 },
+  { id: '60',   label: '60m',         match: (sec) => sec > 52 * 60 && sec <= 68 * 60 },
+  { id: '75+',  label: '75m+',        match: (sec) => sec > 68 * 60 },
+];
+
+const SORT_OPTIONS = [
+  { id: 'default',       label: 'Sort: Zone Order' },
+  { id: 'duration-asc',  label: 'Duration: Shortest' },
+  { id: 'duration-desc', label: 'Duration: Longest' },
+  { id: 'level-asc',     label: 'Level: Easiest → Hardest' },
+  { id: 'level-desc',    label: 'Level: Hardest → Easiest' },
+  { id: 'tss-asc',       label: 'TSS: Low → High' },
+  { id: 'tss-desc',      label: 'TSS: High → Low' },
+  { id: 'if-desc',       label: 'Intensity (IF): High → Low' },
+  { id: 'name-asc',      label: 'Name: A → Z' },
+];
+
+const CATEGORY_COLORS = {
+  Recovery:    '#94a3b8',
+  Endurance:   '#38bdf8',
+  Tempo:       '#22c55e',
+  'Sweet Spot':'#84cc16',
+  Threshold:   '#eab308',
+  'VO2 Max':   '#f97316',
+  Anaerobic:   '#ef4444',
+  Test:        '#c084fc',
+  Custom:      '#38bdf8',
+};
+
 export class WorkoutsView {
   constructor(container, app) {
     this.container = container;
     this.app = app;
     this.activeCategory = 'All';
+    this.activeDuration = 'all';
+    this.sortBy = 'default';
     this.searchQuery = '';
   }
 
@@ -19,12 +53,47 @@ export class WorkoutsView {
     const categories = ['All', ...new Set(allWorkouts.map((w) => w.category || 'Custom'))];
     const ftp = this.app.settings.ftp || 250;
 
-    const filtered = allWorkouts.filter((w) => {
-      const catOk = this.activeCategory === 'All' || (w.category || 'Custom') === this.activeCategory;
-      const q = this.searchQuery.trim().toLowerCase();
-      const qOk = !q || w.name.toLowerCase().includes(q) || (w.description || '').toLowerCase().includes(q);
-      return catOk && qOk;
+    // Precompute segments & stats once per workout for fast filtering, sorting, and rendering
+    const enriched = allWorkouts.map((w, idx) => {
+      const segs = expandWorkoutBlocks(w.blocks);
+      const stats = summarizeWorkoutSegments(segs, ftp);
+      return { workout: w, segs, stats, idx };
     });
+
+    const durBucket = DURATION_BUCKETS.find((b) => b.id === this.activeDuration) || DURATION_BUCKETS[0];
+    const q = this.searchQuery.trim().toLowerCase();
+
+    const filtered = enriched.filter(({ workout: w, stats }) => {
+      const catOk = this.activeCategory === 'All' || (w.category || 'Custom') === this.activeCategory;
+      const durOk = durBucket.match(stats.duration);
+      const qOk = !q
+        || w.name.toLowerCase().includes(q)
+        || (w.description || '').toLowerCase().includes(q)
+        || (w.category || '').toLowerCase().includes(q);
+      return catOk && durOk && qOk;
+    });
+
+    // Apply sort
+    const sorted = [...filtered];
+    if (this.sortBy === 'duration-asc') {
+      sorted.sort((a, b) => a.stats.duration - b.stats.duration || a.idx - b.idx);
+    } else if (this.sortBy === 'duration-desc') {
+      sorted.sort((a, b) => b.stats.duration - a.stats.duration || a.idx - b.idx);
+    } else if (this.sortBy === 'level-asc') {
+      sorted.sort((a, b) => (a.workout.level ?? 99) - (b.workout.level ?? 99) || a.stats.tss - b.stats.tss);
+    } else if (this.sortBy === 'level-desc') {
+      sorted.sort((a, b) => (b.workout.level ?? -1) - (a.workout.level ?? -1) || b.stats.tss - a.stats.tss);
+    } else if (this.sortBy === 'tss-asc') {
+      sorted.sort((a, b) => a.stats.tss - b.stats.tss || a.idx - b.idx);
+    } else if (this.sortBy === 'tss-desc') {
+      sorted.sort((a, b) => b.stats.tss - a.stats.tss || a.idx - b.idx);
+    } else if (this.sortBy === 'if-desc') {
+      sorted.sort((a, b) => b.stats.ifactor - a.stats.ifactor || b.stats.tss - a.stats.tss);
+    } else if (this.sortBy === 'name-asc') {
+      sorted.sort((a, b) => a.workout.name.localeCompare(b.workout.name));
+    }
+
+    const isFiltered = this.activeCategory !== 'All' || this.activeDuration !== 'all' || Boolean(q) || this.sortBy !== 'default';
 
     this.container.innerHTML = `
       <div class="dropzone" id="wv-dropzone">
@@ -32,31 +101,55 @@ export class WorkoutsView {
         <input type="file" id="wv-file-input" accept=".zwo,.mrc,.erg,.xml,.txt" class="hidden" multiple />
       </div>
 
-      <div class="toolbar">
-        <div class="filter-pills" id="wv-cats">
-          ${categories.map((c) => `
-            <button class="filter-pill ${c === this.activeCategory ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>
-          `).join('')}
+      <div class="workout-filters-bar">
+        <div class="toolbar" style="margin-bottom:0">
+          <div class="filter-pills" id="wv-cats">
+            ${categories.map((c) => `
+              <button class="filter-pill ${c === this.activeCategory ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="search" class="input" id="wv-search" placeholder="Search workouts…" value="${escapeHtml(this.searchQuery)}" style="width:190px" />
+            <select class="select" id="wv-sort" aria-label="Sort workouts" style="width:auto;min-width:175px;padding:7px 10px;font-size:12px">
+              ${SORT_OPTIONS.map((opt) => `
+                <option value="${opt.id}" ${opt.id === this.sortBy ? 'selected' : ''}>${escapeHtml(opt.label)}</option>
+              `).join('')}
+            </select>
+            <button class="btn btn-primary" id="wv-btn-new">+ Build Workout</button>
+          </div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <input type="search" class="input" id="wv-search" placeholder="Search workouts…" value="${escapeHtml(this.searchQuery)}" style="width:210px" />
-          <button class="btn btn-primary" id="wv-btn-new">+ Build Workout</button>
+
+        <div class="toolbar" style="margin-bottom:0">
+          <div class="filter-pills" id="wv-durs">
+            <span class="filter-group-label">Duration</span>
+            ${DURATION_BUCKETS.map((b) => `
+              <button class="filter-pill filter-pill-sm ${b.id === this.activeDuration ? 'active' : ''}" data-dur="${b.id}">${escapeHtml(b.label)}</button>
+            `).join('')}
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-2)">
+            <span>Showing <strong style="color:var(--text-0)">${sorted.length}</strong> of ${allWorkouts.length} workouts</span>
+            ${isFiltered ? `<button class="btn btn-ghost btn-sm" id="wv-btn-reset-filters" style="padding:3px 9px;font-size:11px">Reset</button>` : ''}
+          </div>
         </div>
       </div>
 
       <div class="workout-grid" id="wv-grid">
-        ${filtered.length === 0 ? `<div class="empty-state" style="grid-column:1/-1">No workouts match your filter. Try importing a .zwo file or building one!</div>` : ''}
-        ${filtered.map((w) => {
-          const segs = expandWorkoutBlocks(w.blocks);
-          const stats = summarizeWorkoutSegments(segs, ftp);
+        ${sorted.length === 0 ? `<div class="empty-state" style="grid-column:1/-1">No workouts match your filters. Try another duration/zone or build a custom workout!</div>` : ''}
+        ${sorted.map(({ workout: w, stats }) => {
+          const cat = w.category || 'Custom';
+          const catColor = CATEGORY_COLORS[cat] || '#38bdf8';
+          const hasLevel = typeof w.level === 'number';
           return `
             <article class="workout-card" data-id="${escapeHtml(w.id)}">
               <div class="workout-card-top">
                 <div>
                   <h3 class="workout-card-title">${escapeHtml(w.name)}</h3>
-                  <div style="font-size:11px;color:var(--text-2);margin-top:2px">${escapeHtml(w.category || 'Custom')} • ${escapeHtml(w.author || 'You')}</div>
+                  <div style="font-size:11px;color:var(--text-2);margin-top:2px">${escapeHtml(cat)} • ${escapeHtml(w.author || 'You')}</div>
                 </div>
-                <span class="badge">${formatDurationLong(stats.duration)}</span>
+                <div class="workout-card-badges">
+                  ${hasLevel ? `<span class="level-badge" style="--lvl-color:${catColor}" title="${escapeHtml(cat)} Progression Level ${w.level.toFixed(1)}">Lvl ${w.level.toFixed(1)}</span>` : ''}
+                  <span class="badge">${formatDurationLong(stats.duration)}</span>
+                </div>
               </div>
               <p class="workout-card-desc">${escapeHtml(w.description || '')}</p>
               <div class="workout-thumb">
@@ -82,10 +175,10 @@ export class WorkoutsView {
 
     // Draw thumbnails
     requestAnimationFrame(() => {
-      for (const w of filtered) {
+      for (const { workout: w, segs } of sorted) {
         const canvas = this.container.querySelector(`canvas[data-thumb="${CSS.escape(w.id)}"]`);
         if (canvas) {
-          drawWorkoutThumb(canvas, expandWorkoutBlocks(w.blocks), ftp, { showFtpLabel: true });
+          drawWorkoutThumb(canvas, segs, ftp, { showFtpLabel: true });
         }
       }
     });
@@ -116,6 +209,32 @@ export class WorkoutsView {
         this.render();
       });
     });
+
+    this.container.querySelectorAll('#wv-durs button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeDuration = btn.dataset.dur;
+        this.render();
+      });
+    });
+
+    const sortSel = this.container.querySelector('#wv-sort');
+    if (sortSel) {
+      sortSel.addEventListener('change', () => {
+        this.sortBy = sortSel.value;
+        this.render();
+      });
+    }
+
+    const resetBtn = this.container.querySelector('#wv-btn-reset-filters');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        this.activeCategory = 'All';
+        this.activeDuration = 'all';
+        this.sortBy = 'default';
+        this.searchQuery = '';
+        this.render();
+      });
+    }
 
     const search = this.container.querySelector('#wv-search');
     search.addEventListener('input', () => {

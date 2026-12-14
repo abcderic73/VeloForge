@@ -4,7 +4,7 @@
 // online), falling back seamlessly to cached files when offline.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v3';
+const CACHE_NAME = 'veloforge-v4';
 
 const APP_ASSETS = [
   './',
@@ -37,6 +37,7 @@ const APP_ASSETS = [
   './js/utils/metrics.js',
   './js/utils/wakelock.js',
   './js/workouts/engine.js',
+  './js/workouts/library.js',
   './js/workouts/parser.js',
 ];
 
