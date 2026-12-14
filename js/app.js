@@ -13,6 +13,7 @@ import {
   computeIF,
   computeTSS,
   formatDuration,
+  formatElevation,
 } from './utils/metrics.js';
 import { audioCues } from './utils/audio.js';
 import { wakeLock } from './utils/wakelock.js';
@@ -44,7 +45,10 @@ function createEmptyRide() {
     startedAt: null,
     elapsedSec: 0,
     distanceMeters: 0,
-    samples: [],        // 1Hz samples: { t, p, hr, cad, spd, d, tgt }
+    elevationM: 0,
+    elevationGainM: 0,
+    hasElevation: false,
+    samples: [],        // 1Hz samples: { t, p, hr, cad, spd, d, tgt, ele?, grd? }
     powerSamples: [],   // raw power array for NP
     sumPower: 0,
     maxPower: 0,
@@ -351,7 +355,23 @@ class VeloForgeApp {
         }
       }
 
-      this.ride.distanceMeters += spd / 3.6;
+      const stepMeters = spd / 3.6;
+      this.ride.distanceMeters += stepMeters;
+      if (rState) {
+        this.ride.elevationM = rState.elevationM;
+        this.ride.elevationGainM = this.routeEngine.elevationGainM;
+        this.ride.hasElevation = true;
+      } else if (this.devices.mode === 'sim') {
+        const gradePct = this.devices.gradePct || 0;
+        const deltaEle = stepMeters * Math.sin(Math.atan(gradePct / 100));
+        this.ride.elevationM += deltaEle;
+        if (deltaEle > 0) {
+          this.ride.elevationGainM += deltaEle;
+        }
+        if (Math.abs(gradePct) > 0 && stepMeters > 0) {
+          this.ride.hasElevation = true;
+        }
+      }
       this.ride.powerSamples.push(p);
       this.ride.sumPower += p;
       if (p > this.ride.maxPower) this.ride.maxPower = p;
@@ -390,6 +410,9 @@ class VeloForgeApp {
         sample.lon = Number(rState.lon.toFixed(6));
         sample.ele = rState.elevationM;
         sample.grd = rState.roadGradePct;
+      } else if (this.devices.mode === 'sim' || this.ride.hasElevation) {
+        sample.ele = Number(this.ride.elevationM.toFixed(1));
+        sample.grd = this.devices.mode === 'sim' ? Number((this.devices.gradePct || 0).toFixed(1)) : 0;
       }
       this.ride.samples.push(sample);
 
@@ -423,6 +446,10 @@ class VeloForgeApp {
         this.workoutEngine.dispatchCurrentTarget(true);
       } else if (this.devices.mode === 'erg') {
         this.devices.setTargetPower(this.devices.targetPower);
+      } else if (this.devices.mode === 'resistance') {
+        this.devices.setResistancePct(this.devices.resistancePct);
+      } else if (this.devices.mode === 'sim') {
+        this.devices.setSimGrade(this.devices.gradePct);
       }
       this.toast('Ride started!', 'success');
     } else if (this.ride.paused) {
@@ -461,6 +488,9 @@ class VeloForgeApp {
         ? this.workoutEngine.workout.name
         : `Indoor Free Ride`;
 
+    const elevGain = Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : this.ride.elevationGainM);
+    const units = this.settings.units || 'metric';
+
     this.openModal({
       title: 'Finish & Save Ride',
       bodyHtml: `
@@ -468,10 +498,11 @@ class VeloForgeApp {
           <label for="modal-ride-title">Ride Title</label>
           <input class="input" id="modal-ride-title" value="${defaultTitle.replace(/"/g, '&quot;')}" />
         </div>
-        <div class="metrics-strip" style="grid-template-columns:repeat(3,1fr)">
+        <div class="metrics-strip" style="grid-template-columns:repeat(${elevGain > 0 ? 4 : 3},1fr)">
           <div class="mini-stat"><div class="mini-stat-label">Duration</div><div class="mini-stat-value">${formatDuration(this.ride.elapsedSec)}</div></div>
           <div class="mini-stat"><div class="mini-stat-label">Avg / NP</div><div class="mini-stat-value">${Math.round(this.ride.avgPower)} / ${Math.round(this.ride.np)}W</div></div>
           <div class="mini-stat"><div class="mini-stat-label">TSS</div><div class="mini-stat-value">${Math.round(this.ride.tss)}</div></div>
+          ${elevGain > 0 ? `<div class="mini-stat"><div class="mini-stat-label">Climbed</div><div class="mini-stat-value">+${formatElevation(elevGain, units)}</div></div>` : ''}
         </div>
         <p style="font-size:12px;color:var(--text-2);margin-top:12px">
           Saving stores this ride in your local Ride History where you can review zones and export <code>.fit</code> or <code>.tcx</code> files.
@@ -529,7 +560,7 @@ class VeloForgeApp {
       ftpUsed: this.settings.ftp,
       workoutId: this.workoutEngine.workout?.id || null,
       routeId: this.routeEngine.route?.id || null,
-      elevationGainM: this.routeEngine.hasRoute ? Math.round(this.routeEngine.elevationGainM) : 0,
+      elevationGainM: Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : r.elevationGainM),
       samples: r.samples,
     };
 

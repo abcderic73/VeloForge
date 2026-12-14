@@ -150,6 +150,9 @@ export function buildFitBytes(ride, { includeGps = true } = {}) {
   // ---- Local 2: record (Global 20) ----
   const rideHasGps = (ride.samples || []).some((s) => s.lat != null && s.lon != null);
   const hasGps = Boolean(includeGps && rideHasGps);
+  const rideHasElevation = (ride.elevationGainM || 0) > 0
+    || (ride.samples || []).some((s) => s.ele != null && Math.abs(s.ele) > 0.05);
+  const hasAltitude = hasGps || (!rideHasGps && rideHasElevation);
   // FIT sub_sport: 58 = virtual_activity (Strava Virtual Ride with map, off outdoor KOMs), 6 = indoor_cycling
   const subSport = hasGps ? 58 : 6;
   const recordFields = hasGps
@@ -164,14 +167,24 @@ export function buildFitBytes(ride, { includeGps = true } = {}) {
         [3, BASE.UINT8],    // heart_rate (bpm)
         [4, BASE.UINT8],    // cadence (rpm)
       ]
-    : [
-        [253, BASE.UINT32], // timestamp
-        [5, BASE.UINT32],   // distance (m * 100)
-        [6, BASE.UINT16],   // speed (m/s * 1000)
-        [7, BASE.UINT16],   // power (watts)
-        [3, BASE.UINT8],    // heart_rate (bpm)
-        [4, BASE.UINT8],    // cadence (rpm)
-      ];
+    : hasAltitude
+      ? [
+          [253, BASE.UINT32], // timestamp
+          [2, BASE.UINT16],   // altitude ((m + 500) * 5)
+          [5, BASE.UINT32],   // distance (m * 100)
+          [6, BASE.UINT16],   // speed (m/s * 1000)
+          [7, BASE.UINT16],   // power (watts)
+          [3, BASE.UINT8],    // heart_rate (bpm)
+          [4, BASE.UINT8],    // cadence (rpm)
+        ]
+      : [
+          [253, BASE.UINT32], // timestamp
+          [5, BASE.UINT32],   // distance (m * 100)
+          [6, BASE.UINT16],   // speed (m/s * 1000)
+          [7, BASE.UINT16],   // power (watts)
+          [3, BASE.UINT8],    // heart_rate (bpm)
+          [4, BASE.UINT8],    // cadence (rpm)
+        ];
   writeDefinition(data, 2, 20, recordFields);
 
   for (const s of ride.samples || []) {
@@ -181,11 +194,13 @@ export function buildFitBytes(ride, { includeGps = true } = {}) {
     const power = s.p != null ? Math.min(65534, Math.max(0, Math.round(s.p))) : 0xffff;
     const hr = s.hr > 0 ? Math.min(254, Math.round(s.hr)) : 0xff;
     const cad = s.cad != null ? Math.min(254, Math.max(0, Math.round(s.cad))) : 0xff;
+    const altRaw = s.ele != null ? Math.max(0, Math.min(65534, Math.round((s.ele + 500) * 5))) : 0xffff;
     if (hasGps) {
       const latSemi = s.lat != null ? Math.round(s.lat * DEG_TO_SEMICIRCLES) : 0x7fffffff;
       const lonSemi = s.lon != null ? Math.round(s.lon * DEG_TO_SEMICIRCLES) : 0x7fffffff;
-      const altRaw = s.ele != null ? Math.max(0, Math.min(65534, Math.round((s.ele + 500) * 5))) : 0xffff;
       writeData(data, 2, recordFields, [ts, latSemi, lonSemi, altRaw, distCm, speedMmS, power, hr, cad]);
+    } else if (hasAltitude) {
+      writeData(data, 2, recordFields, [ts, altRaw, distCm, speedMmS, power, hr, cad]);
     } else {
       writeData(data, 2, recordFields, [ts, distCm, speedMmS, power, hr, cad]);
     }
@@ -230,7 +245,7 @@ export function buildFitBytes(ride, { includeGps = true } = {}) {
   ]);
 
   // ---- Local 4: session (Global 18) ----
-  const totalAscent = hasGps && ride.elevationGainM > 0 ? Math.min(65534, Math.round(ride.elevationGainM)) : 0xffff;
+  const totalAscent = hasAltitude && ride.elevationGainM > 0 ? Math.min(65534, Math.round(ride.elevationGainM)) : 0xffff;
   const sessionFields = [
     [253, BASE.UINT32], // timestamp
     [2, BASE.UINT32],   // start_time

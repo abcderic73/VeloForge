@@ -187,6 +187,14 @@ export function distUnit(units = 'metric') {
   return units === 'imperial' ? 'mi' : 'km';
 }
 
+export function formatElevation(meters, units = 'metric') {
+  const m = Number(meters) || 0;
+  if (units === 'imperial') {
+    return `${Math.round(m * 3.28084)} ft`;
+  }
+  return `${Math.round(m)} m`;
+}
+
 /**
  * Compute workout summary metrics (total duration, TSS, IF, kJ) from expanded segments.
  */

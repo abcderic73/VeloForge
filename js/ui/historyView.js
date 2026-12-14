@@ -7,6 +7,7 @@ import {
   formatDuration,
   formatDistance,
   formatSpeed,
+  formatElevation,
   distUnit,
   speedUnit,
   getPowerZone,
@@ -60,6 +61,7 @@ export class HistoryView {
                 <span>${Math.round(r.avgPower || 0)}W avg</span>
                 <span>TSS ${Math.round(r.tss || 0)}</span>
                 <span>${formatDistance(r.distanceMeters, units)} ${distUnit(units)}</span>
+                ${r.elevationGainM > 0 ? `<span>⛰️ +${formatElevation(r.elevationGainM, units)}</span>` : ''}
               </div>
             </div>
           `).join('')}
@@ -92,8 +94,8 @@ export class HistoryView {
                 <div class="mini-stat-value">${formatDuration(selected.durationSec)}</div>
               </div>
               <div class="mini-stat">
-                <div class="mini-stat-label">Distance</div>
-                <div class="mini-stat-value">${formatDistance(selected.distanceMeters, units)} ${distUnit(units)}</div>
+                <div class="mini-stat-label">${selected.elevationGainM > 0 ? 'Distance / Climb' : 'Distance'}</div>
+                <div class="mini-stat-value">${formatDistance(selected.distanceMeters, units)} ${distUnit(units)}${selected.elevationGainM > 0 ? ` • +${formatElevation(selected.elevationGainM, units)}` : ''}</div>
               </div>
               <div class="mini-stat">
                 <div class="mini-stat-label">Avg / NP</div>
@@ -174,14 +176,21 @@ export class HistoryView {
       downloadFit(selected, { includeGps });
       const label = hasGps
         ? (includeGps ? 'Virtual Ride .FIT (with GPS map & elevation)' : 'Indoor Ride .FIT (no GPS map)')
-        : '.FIT file';
+        : selected.elevationGainM > 0
+          ? 'Indoor Ride .FIT (with elevation)'
+          : '.FIT file';
       this.app.toast(`Downloaded ${label} — ready for Strava / Garmin / Intervals.icu!`, 'success');
     });
 
     this.container.querySelector('#hv-btn-tcx').addEventListener('click', () => {
       const includeGps = hasGps ? this.includeGpsOnExport : false;
       downloadTcx(selected, { includeGps });
-      this.app.toast(`Downloaded ${includeGps ? 'Virtual Ride' : 'Indoor'} .TCX file!`, 'success');
+      const label = hasGps && includeGps
+        ? 'Virtual Ride .TCX'
+        : !hasGps && selected.elevationGainM > 0
+          ? 'Indoor .TCX (with elevation)'
+          : 'Indoor .TCX';
+      this.app.toast(`Downloaded ${label} file!`, 'success');
     });
 
     this.container.querySelector('#hv-btn-del').addEventListener('click', async () => {

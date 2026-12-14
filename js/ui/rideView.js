@@ -8,6 +8,7 @@ import {
   formatDuration,
   formatSpeed,
   formatDistance,
+  formatElevation,
   speedUnit,
   distUnit,
 } from '../utils/metrics.js';
@@ -201,6 +202,7 @@ export class RideView {
             <div class="metric-sub">
               <span id="rv-val-speed">0.0 km/h</span>
               <span id="rv-val-dist">0.00 km</span>
+              <span id="rv-val-climb" class="hidden">⛰️ +0 m</span>
             </div>
           </div>
         </div>
@@ -391,6 +393,7 @@ export class RideView {
       valRemTotal: q('rv-val-rem-total'),
       valSpeed: q('rv-val-speed'),
       valDist: q('rv-val-dist'),
+      valClimb: q('rv-val-climb'),
       statAvgP: q('rv-stat-avgp'),
       statNp: q('rv-stat-np'),
       statIf: q('rv-stat-if'),
@@ -629,6 +632,11 @@ export class RideView {
           : `Sim ${rState.gear.primaryLabel}`;
     } else if (devices.mode === 'erg' && !isPassive) {
       e.valTarget.textContent = `ERG ${devices.targetPower} W`;
+    } else if (devices.mode === 'sim' && !isPassive) {
+      const sign = devices.gradePct > 0 ? '+' : '';
+      e.valTarget.textContent = `Sim ${sign}${devices.gradePct.toFixed(1)}%`;
+    } else if (devices.mode === 'resistance' && !isPassive) {
+      e.valTarget.textContent = `Res ${devices.resistancePct}%`;
     } else {
       e.valTarget.textContent = '';
     }
@@ -665,6 +673,11 @@ export class RideView {
         : '';
     e.valSpeed.textContent = `${formatSpeed(effectiveSpeed, units)} ${speedUnit(units)}`;
     e.valDist.textContent = `${formatDistance(ride.distanceMeters, units)} ${distUnit(units)}`;
+    const showSimClimb = !hasRoute && (devices.mode === 'sim' || ride.elevationGainM > 0);
+    e.valClimb.classList.toggle('hidden', !showSimClimb);
+    if (showSimClimb) {
+      e.valClimb.textContent = `⛰️ +${formatElevation(ride.elevationGainM, units)}`;
+    }
 
     // Secondary stats
     e.statAvgP.textContent = `${Math.round(ride.avgPower || 0)} W`;

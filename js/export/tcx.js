@@ -6,6 +6,11 @@
 export function buildTcxString(ride, { includeGps = true } = {}) {
   const startIso = new Date(ride.startedAt).toISOString();
   const samples = ride.samples || [];
+  const rideHasGps = samples.some((s) => s.lat != null && s.lon != null);
+  const hasGps = Boolean(includeGps && rideHasGps);
+  const rideHasElevation = (ride.elevationGainM || 0) > 0
+    || samples.some((s) => s.ele != null && Math.abs(s.ele) > 0.05);
+  const includeAltitude = hasGps || (!rideHasGps && rideHasElevation);
   const totalDistMeters = (ride.distanceMeters || 0).toFixed(1);
   const totalTimeSec = (ride.durationSec || samples.length).toFixed(1);
   const calories = Math.round(ride.kj || 0); // ~1 kcal ≈ 1 kJ mechanical work on bike
@@ -46,13 +51,13 @@ export function buildTcxString(ride, { includeGps = true } = {}) {
     const speedMps = ((s.spd || 0) / 3.6).toFixed(3);
     lines.push('          <Trackpoint>');
     lines.push(`            <Time>${tIso}</Time>`);
-    if (includeGps && s.lat != null && s.lon != null) {
+    if (hasGps && s.lat != null && s.lon != null) {
       lines.push('            <Position>');
       lines.push(`              <LatitudeDegrees>${Number(s.lat).toFixed(6)}</LatitudeDegrees>`);
       lines.push(`              <LongitudeDegrees>${Number(s.lon).toFixed(6)}</LongitudeDegrees>`);
       lines.push('            </Position>');
     }
-    if (includeGps && s.ele != null) {
+    if (includeAltitude && s.ele != null) {
       lines.push(`            <AltitudeMeters>${Number(s.ele).toFixed(1)}</AltitudeMeters>`);
     }
     lines.push(`            <DistanceMeters>${(s.d || 0).toFixed(1)}</DistanceMeters>`);
