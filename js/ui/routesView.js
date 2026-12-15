@@ -5,30 +5,86 @@
 import { parseGpxFile, fetchElevationForRoute } from '../routes/gpxParser.js';
 import { GEARBOX_PRESETS } from '../routes/gearbox.js';
 import { drawRouteThumb } from '../charts/canvasCharts.js';
-import { formatDistance, distUnit } from '../utils/metrics.js';
+import { formatDistance, formatElevation, distUnit } from '../utils/metrics.js';
+
+const ROUTE_DIST_BUCKETS = [
+  { id: 'all',    labelMetric: 'All Lengths', labelImperial: 'All Lengths', match: () => true },
+  { id: 'short',  labelMetric: '<24 km',      labelImperial: '<15 mi',      match: (m) => m < 24140 },
+  { id: 'medium', labelMetric: '24–40 km',    labelImperial: '15–25 mi',    match: (m) => m >= 24140 && m < 40233 },
+  { id: 'long',   labelMetric: '40+ km',      labelImperial: '25+ mi',      match: (m) => m >= 40233 },
+];
+
+const ROUTE_SORT_OPTIONS = [
+  { id: 'default',       label: 'Sort: Terrain Order' },
+  { id: 'dist-asc',      label: 'Distance: Shortest' },
+  { id: 'dist-desc',     label: 'Distance: Longest' },
+  { id: 'climb-desc',    label: 'Climbing: Most' },
+  { id: 'climb-asc',     label: 'Climbing: Least' },
+  { id: 'grade-desc',    label: 'Max Grade: Steepest' },
+  { id: 'name-asc',      label: 'Name: A → Z' },
+];
+
+const TERRAIN_COLORS = {
+  Flat:           '#38bdf8',
+  Rolling:        '#22c55e',
+  Hilly:          '#eab308',
+  Mountainous:    '#ef4444',
+  'Strava / GPX': '#c084fc',
+  Imported:       '#c084fc',
+};
 
 export class RoutesView {
   constructor(container, app) {
     this.container = container;
     this.app = app;
     this.activeCategory = 'All';
+    this.activeDistance = 'all';
+    this.sortBy = 'default';
+    this.searchQuery = '';
   }
 
   render() {
     const allRoutes = this.app.getAllRoutes();
     const categories = ['All', ...new Set(allRoutes.map((r) => r.category || 'Imported'))];
-    const filtered = allRoutes.filter(
-      (r) => this.activeCategory === 'All' || (r.category || 'Imported') === this.activeCategory
-    );
-
     const { units, virtualGearPreset, trainerDifficultyPct } = this.app.settings;
     const activePreset = virtualGearPreset || 'zwift-24';
     const diffPct = trainerDifficultyPct ?? 50;
 
+    const distBucket = ROUTE_DIST_BUCKETS.find((b) => b.id === this.activeDistance) || ROUTE_DIST_BUCKETS[0];
+    const q = this.searchQuery.trim().toLowerCase();
+
+    const filtered = allRoutes.filter((r) => {
+      const catOk = this.activeCategory === 'All' || (r.category || 'Imported') === this.activeCategory;
+      const distOk = distBucket.match(r.totalDistanceM || 0);
+      const qOk = !q
+        || (r.name || '').toLowerCase().includes(q)
+        || (r.location || '').toLowerCase().includes(q)
+        || (r.description || '').toLowerCase().includes(q)
+        || (r.category || '').toLowerCase().includes(q);
+      return catOk && distOk && qOk;
+    });
+
+    const sorted = [...filtered];
+    if (this.sortBy === 'dist-asc') {
+      sorted.sort((a, b) => (a.totalDistanceM || 0) - (b.totalDistanceM || 0));
+    } else if (this.sortBy === 'dist-desc') {
+      sorted.sort((a, b) => (b.totalDistanceM || 0) - (a.totalDistanceM || 0));
+    } else if (this.sortBy === 'climb-desc') {
+      sorted.sort((a, b) => (b.elevationGainM || 0) - (a.elevationGainM || 0));
+    } else if (this.sortBy === 'climb-asc') {
+      sorted.sort((a, b) => (a.elevationGainM || 0) - (b.elevationGainM || 0));
+    } else if (this.sortBy === 'grade-desc') {
+      sorted.sort((a, b) => (b.maxGradePct || 0) - (a.maxGradePct || 0));
+    } else if (this.sortBy === 'name-asc') {
+      sorted.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    }
+
+    const isFiltered = this.activeCategory !== 'All' || this.activeDistance !== 'all' || Boolean(q) || this.sortBy !== 'default';
+
     this.container.innerHTML = `
       <!-- Strava GPX Dropzone -->
       <div class="dropzone" id="rt-dropzone">
-        <strong>Import Strava / GPS Route (.gpx)</strong> — Drag & drop any <code>.gpx</code> file from Strava, Garmin Connect, RideWithGPS, or Komoot here, or click to browse.
+        <strong>Import Strava / GPS Route (.gpx)</strong> — Drag & drop any <code>.gpx</code> file from Strava, Garmin Connect, RideWithGPS, or Komoot here, or click to browse. Saved privately in your browser.
         <input type="file" id="rt-file-input" accept=".gpx,.xml" class="hidden" multiple />
       </div>
 
@@ -65,32 +121,57 @@ export class RoutesView {
         </div>
       </div>
 
-      <!-- Category Filter -->
-      <div class="toolbar">
-        <div class="filter-pills" id="rt-cats">
-          ${categories.map((c) => `
-            <button class="filter-pill ${c === this.activeCategory ? 'active' : ''}" data-cat="${esc(c)}">${esc(c)}</button>
-          `).join('')}
+      <!-- Terrain, Distance, Search & Sort Controls -->
+      <div class="workout-filters-bar">
+        <div class="toolbar" style="margin-bottom:0">
+          <div class="filter-pills" id="rt-cats">
+            ${categories.map((c) => `
+              <button class="filter-pill ${c === this.activeCategory ? 'active' : ''}" data-cat="${esc(c)}">${esc(c)}</button>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="search" class="input" id="rt-search" placeholder="Search routes or states…" value="${esc(this.searchQuery)}" style="width:205px" />
+            <select class="select" id="rt-sort" aria-label="Sort routes" style="width:auto;min-width:170px;padding:7px 10px;font-size:12px">
+              ${ROUTE_SORT_OPTIONS.map((opt) => `
+                <option value="${opt.id}" ${opt.id === this.sortBy ? 'selected' : ''}>${esc(opt.label)}</option>
+              `).join('')}
+            </select>
+          </div>
         </div>
-        <div class="card-sub">${filtered.length} route${filtered.length === 1 ? '' : 's'} available</div>
+
+        <div class="toolbar" style="margin-bottom:0">
+          <div class="filter-pills" id="rt-dists">
+            <span class="filter-group-label">Distance</span>
+            ${ROUTE_DIST_BUCKETS.map((b) => `
+              <button class="filter-pill filter-pill-sm ${b.id === this.activeDistance ? 'active' : ''}" data-dist="${b.id}">${esc(units === 'imperial' ? b.labelImperial : b.labelMetric)}</button>
+            `).join('')}
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-2)">
+            <span>Showing <strong style="color:var(--text-0)">${sorted.length}</strong> of ${allRoutes.length} routes</span>
+            ${isFiltered ? `<button class="btn btn-ghost btn-sm" id="rt-btn-reset-filters" style="padding:3px 9px;font-size:11px">Reset</button>` : ''}
+          </div>
+        </div>
       </div>
 
       <!-- Routes Grid -->
       <div class="workout-grid">
-        ${filtered.length === 0 ? `<div class="empty-state" style="grid-column:1/-1">No routes match this filter. Drop a Strava .gpx file above!</div>` : ''}
-        ${filtered.map((r) => {
-          const elevText = units === 'imperial'
-            ? `${Math.round(r.elevationGainM * 3.28084)} ft`
-            : `${r.elevationGainM} m`;
+        ${sorted.length === 0 ? `<div class="empty-state" style="grid-column:1/-1">No routes match your filters. Try another terrain/distance or drop a Strava .gpx file above!</div>` : ''}
+        ${sorted.map((r) => {
+          const elevText = formatElevation(r.elevationGainM, units);
           const isLoaded = this.app.routeEngine.route?.id === r.id;
+          const cat = r.category || 'Route';
+          const catColor = TERRAIN_COLORS[cat] || '#38bdf8';
           return `
             <article class="workout-card" style="${isLoaded ? 'border-color:var(--accent)' : ''}">
               <div class="workout-card-top">
                 <div>
                   <h3 class="workout-card-title">${esc(r.name)}</h3>
-                  <div style="font-size:11px;color:var(--text-2);margin-top:2px">${esc(r.category || 'Route')}</div>
+                  <div style="font-size:11px;color:var(--text-2);margin-top:2px">${esc(r.location ? `📍 ${r.location}` : cat)}</div>
                 </div>
-                <span class="badge">${formatDistance(r.totalDistanceM, units)} ${distUnit(units)}</span>
+                <div class="workout-card-badges">
+                  <span class="level-badge" style="--lvl-color:${catColor}">${esc(cat)}</span>
+                  <span class="badge">${formatDistance(r.totalDistanceM, units)} ${distUnit(units)}</span>
+                </div>
               </div>
               <p class="workout-card-desc">${esc(r.description || '')}</p>
               <div class="workout-thumb">
@@ -113,11 +194,15 @@ export class RoutesView {
           `;
         }).join('')}
       </div>
+
+      <div style="font-size:11px;color:var(--text-2);text-align:right;margin-top:12px">
+        Built-in U.S. route geometry © OpenStreetMap contributors (ODbL) • Elevation via Copernicus DEM
+      </div>
     `;
 
     // Render elevation profile thumbnails
     requestAnimationFrame(() => {
-      for (const r of filtered) {
+      for (const r of sorted) {
         const canvas = this.container.querySelector(`canvas[data-route-thumb="${CSS.escape(r.id)}"]`);
         if (canvas) drawRouteThumb(canvas, r);
       }
@@ -165,6 +250,42 @@ export class RoutesView {
         this.render();
       });
     });
+
+    this.container.querySelectorAll('#rt-dists button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeDistance = btn.dataset.dist;
+        this.render();
+      });
+    });
+
+    const sortSel = this.container.querySelector('#rt-sort');
+    if (sortSel) {
+      sortSel.addEventListener('change', () => {
+        this.sortBy = sortSel.value;
+        this.render();
+      });
+    }
+
+    const searchInput = this.container.querySelector('#rt-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        this.searchQuery = searchInput.value;
+        this.render();
+        const el = this.container.querySelector('#rt-search');
+        if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+      });
+    }
+
+    const resetBtn = this.container.querySelector('#rt-btn-reset-filters');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        this.activeCategory = 'All';
+        this.activeDistance = 'all';
+        this.sortBy = 'default';
+        this.searchQuery = '';
+        this.render();
+      });
+    }
 
     this.container.querySelectorAll('[data-rt-action]').forEach((btn) => {
       btn.addEventListener('click', async () => {

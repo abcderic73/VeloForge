@@ -1,6 +1,8 @@
 // ============================================================================
-// Strava GPX Route Parser, Elevation/Gradient Smoother & Built-in Sample Routes
+// Strava GPX Route Parser, Elevation/Gradient Smoother & Real U.S. Routes
 // ============================================================================
+
+import { US_ROUTE_DATA } from './library.js';
 
 const EARTH_RADIUS_M = 6371000;
 
@@ -19,7 +21,7 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
  * Process raw GPS points [{ lat, lon, ele }] into a smoothed, resampled route
  * suitable for smooth smart trainer gradient control (~25m spacing).
  */
-export function buildProcessedRoute({ id, name, description = '', category = 'Imported', builtin = false, rawPoints, hasElevation = true }) {
+export function buildProcessedRoute({ id, name, location = '', description = '', category = 'Imported', builtin = false, rawPoints, hasElevation = true }) {
   if (!rawPoints || rawPoints.length < 2) {
     throw new Error('GPX file must contain at least 2 valid trackpoints.');
   }
@@ -138,6 +140,7 @@ export function buildProcessedRoute({ id, name, description = '', category = 'Im
   return {
     id: id || `route-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: (name || 'Imported GPX Route').trim(),
+    location: (location || '').trim(),
     description: description.trim(),
     category,
     builtin,
@@ -314,83 +317,18 @@ export async function fetchElevationForRoute(route, onProgress = () => {}) {
 }
 
 // ============================================================================
-// Built-in Demo Routes (so users can test GPX Sim + Virtual Shifting right away)
+// Built-in Real U.S. Cycling Routes (30 routes across Flat, Rolling, Hilly, Mountainous)
 // ============================================================================
 
-function generateProceduralRoute({ id, name, description, category, totalKm, shapeFn, eleFn }) {
-  const steps = Math.round((totalKm * 1000) / 30);
-  const rawPoints = [];
-  for (let i = 0; i <= steps; i++) {
-    const frac = i / steps;
-    const { lat, lon } = shapeFn(frac);
-    const ele = eleFn(frac, frac * totalKm);
-    rawPoints.push({ lat, lon, ele });
-  }
-  return buildProcessedRoute({ id, name, description, category, builtin: true, rawPoints });
-}
-
-export const BUILTIN_ROUTES = [
-  generateProceduralRoute({
-    id: 'builtin-route-flat-coastal',
-    name: 'Coastal Flats TT (12 km)',
-    category: 'Flat',
-    description: 'Fast, mostly flat coastal loop with gentle -1% to +2% rollers — ideal for testing SRAM Flat 50/37T gearing.',
-    totalKm: 12,
-    shapeFn: (t) => {
-      const a = t * Math.PI * 2;
-      return {
-        lat: 37.82 + Math.sin(a) * 0.014 + Math.sin(a * 2) * 0.003,
-        lon: -122.48 + Math.cos(a) * 0.022,
-      };
-    },
-    eleFn: (t) => 24 + Math.sin(t * Math.PI * 6) * 8 + Math.sin(t * Math.PI * 2) * 10,
-  }),
-
-  generateProceduralRoute({
-    id: 'builtin-route-rolling-valley',
-    name: 'Rolling Valley Circuit (16 km)',
-    category: 'Rolling',
-    description: 'Punchy rollers from -4% descents up to +7% kickers — built for SRAM Rolling 48/35T or 24-Speed virtual shifting.',
-    totalKm: 16,
-    shapeFn: (t) => {
-      const a = t * Math.PI * 2;
-      return {
-        lat: 40.02 + Math.sin(a) * 0.018 + Math.cos(a * 3) * 0.004,
-        lon: -105.28 + Math.cos(a) * 0.028 + Math.sin(a * 2) * 0.005,
-      };
-    },
-    eleFn: (t) => {
-      return (
-        1620 +
-        Math.sin(t * Math.PI * 2) * 45 +
-        Math.sin(t * Math.PI * 8) * 32 +
-        Math.cos(t * Math.PI * 14) * 14
-      );
-    },
-  }),
-
-  generateProceduralRoute({
-    id: 'builtin-route-alpine-col',
-    name: 'Alpine Switchback Climb (10 km)',
-    category: 'Climbing',
-    description: 'Sustained 6–11% alpine ascent with hairpins and brief 3% relief benches — put the SRAM Climbing 46/33T × 10–36T cassette to work!',
-    totalKm: 10,
-    shapeFn: (t) => {
-      // Winding mountain switchback road
-      const climbLat = 45.09 + t * 0.055;
-      const switchbacks = Math.sin(t * Math.PI * 10) * 0.0085 * (0.4 + 0.6 * t);
-      return {
-        lat: climbLat,
-        lon: 6.07 + t * 0.032 + switchbacks,
-      };
-    },
-    eleFn: (t, km) => {
-      // 1km lead-in at 2%, then 8.5km climbing averaging ~8.2% with steeper ramps, 0.5km summit crest
-      if (km < 1.0) return 720 + km * 22;
-      const c = km - 1.0;
-      const base = 742 + c * 78;
-      const pitches = Math.sin(c * 2.1) * 18 + Math.cos(c * 4.3) * 7;
-      return base + pitches;
-    },
-  }),
-];
+export const BUILTIN_ROUTES = US_ROUTE_DATA.map((r) =>
+  buildProcessedRoute({
+    id: r.id,
+    name: r.name,
+    location: r.location,
+    description: r.description,
+    category: r.category,
+    builtin: true,
+    hasElevation: true,
+    rawPoints: r.pts.map(([lat, lon, ele]) => ({ lat, lon, ele })),
+  })
+);
