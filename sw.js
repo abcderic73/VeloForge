@@ -4,7 +4,7 @@
 // online), falling back seamlessly to cached files when offline.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v7';
+const CACHE_NAME = 'veloforge-v8';
 
 const APP_ASSETS = [
   './',
@@ -22,6 +22,7 @@ const APP_ASSETS = [
   './js/charts/canvasCharts.js',
   './js/export/fit.js',
   './js/export/tcx.js',
+  './js/integrations/firebaseSync.js',
   './js/integrations/strava.js',
   './js/routes/gearbox.js',
   './js/routes/gpxParser.js',

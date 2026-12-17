@@ -15,9 +15,50 @@ export class SettingsView {
     const s = this.app.settings;
     const ftp = s.ftp || 250;
     const maxHr = s.maxHr || 190;
+    const cloud = this.app.cloud;
+    const lastSyncText = cloud.lastSyncedAt
+      ? `Last synced ${new Date(cloud.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : 'Auto-syncs when online';
 
     this.container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:16px">
+        <!-- VeloForge Cloud Account & Sync -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">☁️ VeloForge Account &amp; Cloud Sync</h3>
+              <div class="card-sub">
+                ${cloud.isSignedIn
+                  ? `Signed in as <strong>${esc(cloud.user.email || cloud.displayName)}</strong> • ${esc(lastSyncText)}`
+                  : 'Sync your athlete settings, custom workouts, uploaded GPX routes, and ride history across all your devices.'}
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              ${cloud.isSignedIn ? `
+                <button class="btn btn-primary btn-sm" id="set-btn-cloud-sync" ${cloud.syncing ? 'disabled' : ''}>
+                  ${cloud.syncing ? 'Syncing…' : '🔄 Sync Now'}
+                </button>
+                <button class="btn btn-ghost btn-sm" id="set-btn-cloud-signout">Sign Out</button>
+              ` : `
+                <button class="btn btn-primary btn-sm" id="set-btn-cloud-signin">Sign In</button>
+                <button class="btn btn-ghost btn-sm" id="set-btn-cloud-signup">Create Free Account</button>
+              `}
+            </div>
+          </div>
+          ${cloud.isSignedIn ? `
+            <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-1);margin-top:2px">
+              <span>⚙️ Profile &amp; Zones</span>
+              <span>📊 <strong>${this.app.customWorkouts.length}</strong> Custom Workouts</span>
+              <span>🗺️ <strong>${this.app.customRoutes.length}</strong> Uploaded Routes</span>
+              <span>📁 <strong>${this.app.rides.length}</strong> Saved Rides</span>
+            </div>
+          ` : `
+            <div style="font-size:12px;color:var(--text-2);margin-top:2px">
+              Currently in <strong>Guest Mode</strong> (saved locally in this browser). Signing in automatically merges your existing local data into your account.
+            </div>
+          `}
+        </div>
+
         <div class="card">
           <div class="card-header">
             <div>
@@ -201,6 +242,19 @@ export class SettingsView {
         </div>
       </div>
     `;
+
+    this.container.querySelector('#set-btn-cloud-signin')?.addEventListener('click', () => {
+      this.app.openAuthModal('signin');
+    });
+    this.container.querySelector('#set-btn-cloud-signup')?.addEventListener('click', () => {
+      this.app.openAuthModal('signup');
+    });
+    this.container.querySelector('#set-btn-cloud-sync')?.addEventListener('click', async () => {
+      await this.app.syncWithCloud({ silent: false });
+    });
+    this.container.querySelector('#set-btn-cloud-signout')?.addEventListener('click', async () => {
+      await this.app.signOutCloud();
+    });
 
     this.container.querySelector('#set-btn-save').addEventListener('click', async () => {
       const next = {

@@ -20,6 +20,7 @@ import { wakeLock } from './utils/wakelock.js';
 import { downloadFit } from './export/fit.js';
 import { downloadTcx } from './export/tcx.js';
 import { StravaClient } from './integrations/strava.js';
+import { CloudSyncClient, friendlyAuthError } from './integrations/firebaseSync.js';
 
 import { RideView } from './ui/rideView.js';
 import { WorkoutsView } from './ui/workoutsView.js';
@@ -79,6 +80,14 @@ class VeloForgeApp {
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
     this.strava = new StravaClient();
+    this._lastSyncedUid = null;
+    this.cloud = new CloudSyncClient({
+      onAuthChange: (user) => this._onCloudAuthChange(user),
+      onSyncStateChange: () => {
+        this._updateAccountChrome();
+        if (this.currentView === 'settings') this.views.settings.render();
+      },
+    });
 
     // Rolling 3-minute live buffer (even before hitting Start Ride)
     this.rollingBuffer = [];
@@ -156,6 +165,9 @@ class VeloForgeApp {
       this.navigate('ride');
     }
 
+    // Initialize Firebase Auth & Cloud Sync in the background (non-blocking for offline PWA startup)
+    this.cloud.init();
+
     // 1Hz heartbeat loop for ride recording, workout engine, and rolling chart
     this._tickTimer = setInterval(() => this._onSecondTick(), 1000);
   }
@@ -205,6 +217,15 @@ class VeloForgeApp {
 
     // Light / Dark theme toggle
     document.getElementById('btn-theme-toggle').addEventListener('click', () => this.toggleTheme());
+
+    // Sidebar Account / Cloud Sync button
+    const accountBtn = document.getElementById('sidebar-account-btn');
+    if (accountBtn) {
+      accountBtn.addEventListener('click', () => {
+        if (this.cloud.isSignedIn) this.navigate('settings');
+        else this.openAuthModal('signin');
+      });
+    }
 
     // Modal close
     document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
@@ -586,11 +607,15 @@ class VeloForgeApp {
       workoutId: this.workoutEngine.workout?.id || null,
       routeId: this.routeEngine.route?.id || null,
       elevationGainM: Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : r.elevationGainM),
+      updatedAt: Date.now(),
       samples: r.samples,
     };
 
     await db.saveRide(saved);
     this.rides = await db.getRides();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushRide(saved).catch((err) => console.warn('[CloudSync] Ride push failed:', err));
+    }
     this._resetRideState();
     this.views.history.selectedRideId = saved.id;
     this.navigate('history');
@@ -616,9 +641,13 @@ class VeloForgeApp {
         stravaActivityId: result.activityId || null,
         stravaActivityUrl: result.activityUrl || 'https://www.strava.com/athlete/training',
         stravaUploadedAt: Date.now(),
+        updatedAt: Date.now(),
       };
       await db.saveRide(updated);
       this.rides = await db.getRides();
+      if (this.cloud.isSignedIn) {
+        this.cloud.pushRide(updated).catch((err) => console.warn('[CloudSync] Ride update push failed:', err));
+      }
       if (this.currentView === 'history') this.views.history.render();
       this.toast(
         result.duplicate
@@ -642,6 +671,14 @@ class VeloForgeApp {
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
     this.strava = new StravaClient();
+    this._lastSyncedUid = null;
+    this.cloud = new CloudSyncClient({
+      onAuthChange: (user) => this._onCloudAuthChange(user),
+      onSyncStateChange: () => {
+        this._updateAccountChrome();
+        if (this.currentView === 'settings') this.views.settings.render();
+      },
+    });
     if (this.workoutEngine.hasWorkout) {
       this.workoutEngine.load(this.workoutEngine.workout);
     }
@@ -704,13 +741,20 @@ class VeloForgeApp {
   }
 
   async saveCustomWorkout(workout) {
-    await db.saveWorkout(workout);
+    const stamped = { ...workout, updatedAt: Date.now() };
+    await db.saveWorkout(stamped);
     this.customWorkouts = await db.getWorkouts();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushWorkout(stamped).catch((err) => console.warn('[CloudSync] Workout push failed:', err));
+    }
   }
 
   async deleteCustomWorkout(id) {
     await db.deleteWorkout(id);
     this.customWorkouts = await db.getWorkouts();
+    if (this.cloud.isSignedIn) {
+      this.cloud.deleteWorkout(id).catch((err) => console.warn('[CloudSync] Workout delete failed:', err));
+    }
     this.toast('Workout deleted.', 'info');
   }
 
@@ -737,8 +781,12 @@ class VeloForgeApp {
   }
 
   async saveCustomRoute(route) {
-    await db.saveRoute(route);
+    const stamped = { ...route, updatedAt: Date.now() };
+    await db.saveRoute(stamped);
     this.customRoutes = await db.getRoutes();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushRoute(stamped).catch((err) => console.warn('[CloudSync] Route push failed:', err));
+    }
   }
 
   async deleteCustomRoute(id) {
@@ -746,6 +794,9 @@ class VeloForgeApp {
     this.customRoutes = await db.getRoutes();
     if (this.routeEngine.route?.id === id) {
       this.routeEngine.clear();
+    }
+    if (this.cloud.isSignedIn) {
+      this.cloud.deleteRoute(id).catch((err) => console.warn('[CloudSync] Route delete failed:', err));
     }
     this.toast('Route deleted.', 'info');
   }
@@ -776,7 +827,9 @@ class VeloForgeApp {
 
   async setVirtualGearPreset(presetId) {
     this.settings.virtualGearPreset = presetId;
+    this.settings.updatedAt = Date.now();
     await db.saveSettings(this.settings);
+    if (this.cloud.isSignedIn) this.cloud.pushSettings(this.settings).catch(() => {});
     this.routeEngine.setGearboxPreset(presetId);
     this.toast(`Virtual Gearbox set to ${this.routeEngine.gearbox.preset.name}`, 'info');
     if (this.currentView === 'ride') this.views.ride.render();
@@ -784,7 +837,9 @@ class VeloForgeApp {
 
   async setTrainerDifficulty(pct) {
     this.settings.trainerDifficultyPct = Math.max(0, Math.min(100, Math.round(pct)));
+    this.settings.updatedAt = Date.now();
     await db.saveSettings(this.settings);
+    if (this.cloud.isSignedIn) this.cloud.pushSettings(this.settings).catch(() => {});
     this.routeEngine.setTrainerDifficulty(this.settings.trainerDifficultyPct);
     if (this.currentView === 'ride') this.views.ride.render();
   }
@@ -810,13 +865,18 @@ class VeloForgeApp {
   async deleteRide(id) {
     await db.deleteRide(id);
     this.rides = await db.getRides();
+    if (this.cloud.isSignedIn) {
+      this.cloud.deleteRide(id).catch((err) => console.warn('[CloudSync] Ride delete failed:', err));
+    }
     this.toast('Ride deleted from history.', 'info');
   }
 
   async togglePassiveDualRecord(enabled) {
     const next = Boolean(enabled);
     this.settings.passiveDualRecord = next;
+    this.settings.updatedAt = Date.now();
     await db.saveSettings(this.settings);
+    if (this.cloud.isSignedIn) this.cloud.pushSettings(this.settings).catch(() => {});
     await this.devices.setPassiveMode(next);
     this.toast(
       next
@@ -841,19 +901,238 @@ class VeloForgeApp {
   async toggleTheme() {
     const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
     this.settings.theme = next;
+    this.settings.updatedAt = Date.now();
     this.applyTheme(next);
     await db.saveSettings(this.settings);
+    if (this.cloud.isSignedIn) this.cloud.pushSettings(this.settings).catch(() => {});
     // Re-render current view so Canvas charts pick up light/dark grid & trace colors immediately
     if (this.views[this.currentView]) this.views[this.currentView].render();
   }
 
   async updateSettings(nextSettings) {
-    this.settings = { ...this.settings, ...nextSettings };
+    this.settings = { ...this.settings, ...nextSettings, updatedAt: Date.now() };
     await db.saveSettings(this.settings);
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushSettings(this.settings).catch((err) => console.warn('[CloudSync] Settings push failed:', err));
+    }
     audioCues.setEnabled(this.settings.audioCues);
     this.devices._recomputeTelemetry();
     this._updateChrome();
     this.toast('Settings saved!', 'success');
+  }
+
+  // ---- Cloud Account & Two-Way Sync ----
+  _onCloudAuthChange(user) {
+    this._updateAccountChrome();
+    if (this.currentView === 'settings') this.views.settings.render();
+
+    if (user?.uid) {
+      if (this._lastSyncedUid !== user.uid) {
+        this._lastSyncedUid = user.uid;
+        this.syncWithCloud({ silent: true });
+      }
+    } else {
+      this._lastSyncedUid = null;
+    }
+  }
+
+  async syncWithCloud({ silent = false } = {}) {
+    if (!this.cloud.isSignedIn) return;
+    try {
+      const res = await this.cloud.syncAll({
+        localSettings: this.settings,
+        localWorkouts: this.customWorkouts,
+        localRoutes: this.customRoutes,
+        localRides: this.rides,
+      });
+      if (!res) return;
+
+      if (res.settingsToSaveLocal) {
+        await db.saveSettings({ ...this.settings, ...res.settingsToSaveLocal });
+      }
+      for (const w of res.workoutsToSaveLocal) await db.saveWorkout(w);
+      for (const r of res.routesToSaveLocal) await db.saveRoute(r);
+      for (const ride of res.ridesToSaveLocal) await db.saveRide(ride);
+
+      if (res.pulledCount > 0) {
+        await this.reloadAllFromDb();
+        this._updateChrome();
+        if (this.views[this.currentView]) this.views[this.currentView].render();
+      } else if (this.currentView === 'settings') {
+        this.views.settings.render();
+      }
+
+      if (!silent) {
+        const msg = res.pulledCount || res.pushedCount
+          ? `Cloud sync complete — pulled ${res.pulledCount}, uploaded ${res.pushedCount}.`
+          : 'Everything is already synced and up to date!';
+        this.toast(msg, 'success');
+      } else if (res.pulledCount > 0) {
+        this.toast(`Synced ${res.pulledCount} item${res.pulledCount === 1 ? '' : 's'} from your VeloForge account!`, 'success');
+      }
+    } catch (err) {
+      if (!silent) {
+        this.toast(`Cloud sync error: ${err.message}`, 'error');
+      }
+    }
+  }
+
+  async signOutCloud() {
+    await this.cloud.signOut();
+    this._updateAccountChrome();
+    if (this.currentView === 'settings') this.views.settings.render();
+    this.toast('Signed out. Your local data remains saved on this device.', 'info');
+  }
+
+  openAuthModal(initialMode = 'signin') {
+    let mode = initialMode === 'signup' ? 'signup' : 'signin';
+
+    const renderModal = () => {
+      const isSignUp = mode === 'signup';
+      this.openModal({
+        title: isSignUp ? 'Create Free VeloForge Account' : 'Sign In to VeloForge',
+        bodyHtml: `
+          <div class="segmented" style="margin-bottom:14px;width:100%;display:grid;grid-template-columns:1fr 1fr">
+            <button type="button" id="auth-tab-signin" class="${!isSignUp ? 'active' : ''}">Sign In</button>
+            <button type="button" id="auth-tab-signup" class="${isSignUp ? 'active' : ''}">Create Account</button>
+          </div>
+
+          <button type="button" class="btn btn-google" id="auth-btn-google" style="width:100%;justify-content:center;margin-bottom:12px">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.45c-.28 1.49-1.12 2.75-2.38 3.6v2.99h3.85c2.25-2.07 3.58-5.12 3.58-8.78z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.85-2.99c-1.07.72-2.44 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.27v3.08C3.24 21.29 7.3 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.25 14.28A7.22 7.22 0 0 1 4.87 12c0-.79.14-1.56.38-2.28V6.64H1.27A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.27 5.36l3.98-3.08z"/>
+              <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.3 0 3.24 2.71 1.27 6.64l3.98 3.08C6.2 6.87 8.86 4.75 12 4.75z"/>
+            </svg>
+            Continue with Google
+          </button>
+
+          <div style="display:flex;align-items:center;gap:10px;margin:10px 0;color:var(--text-2);font-size:11px;text-transform:uppercase">
+            <span style="flex:1;height:1px;background:var(--border)"></span>
+            <span>or with email</span>
+            <span style="flex:1;height:1px;background:var(--border)"></span>
+          </div>
+
+          <form id="auth-form" style="display:flex;flex-direction:column;gap:10px">
+            ${isSignUp ? `
+              <div class="field">
+                <label for="auth-name">Name (optional)</label>
+                <input class="input" id="auth-name" type="text" placeholder="e.g. Alex" autocomplete="name" />
+              </div>
+            ` : ''}
+            <div class="field">
+              <label for="auth-email">Email</label>
+              <input class="input" id="auth-email" type="email" required placeholder="you@example.com" autocomplete="email" />
+            </div>
+            <div class="field">
+              <label for="auth-pass">Password</label>
+              <input class="input" id="auth-pass" type="password" required minlength="6" placeholder="At least 6 characters" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" />
+            </div>
+            <div id="auth-error" class="hidden" style="font-size:12px;color:#fca5a5;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.35);padding:8px 10px;border-radius:8px"></div>
+            <button type="submit" class="btn btn-primary" id="auth-submit" style="width:100%;justify-content:center;margin-top:4px">
+              ${isSignUp ? 'Create Account & Sync' : 'Sign In & Sync'}
+            </button>
+          </form>
+
+          ${!isSignUp ? `
+            <div style="text-align:right;margin-top:8px">
+              <button type="button" class="btn btn-ghost btn-sm" id="auth-btn-reset" style="border:none;padding:2px 4px;font-size:12px;color:var(--accent)">Forgot password?</button>
+            </div>
+          ` : ''}
+
+          <p style="font-size:11px;color:var(--text-2);margin:12px 0 0;line-height:1.45">
+            Syncs your athlete settings, custom workouts, uploaded GPX routes, and ride history across devices. Existing local data on this device will automatically merge into your account.
+          </p>
+        `,
+        footerButtons: [
+          { label: 'Continue as Guest', className: 'btn btn-ghost', onClick: () => this.closeModal() },
+        ],
+      });
+
+      const showErr = (msg) => {
+        const el = document.getElementById('auth-error');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      };
+
+      document.getElementById('auth-tab-signin')?.addEventListener('click', () => { mode = 'signin'; renderModal(); });
+      document.getElementById('auth-tab-signup')?.addEventListener('click', () => { mode = 'signup'; renderModal(); });
+
+      document.getElementById('auth-btn-google')?.addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        try {
+          const res = await this.cloud.signInWithGoogle();
+          if (res) {
+            this.closeModal();
+            this.toast(`Signed in as ${this.cloud.displayName}! Syncing your data…`, 'success');
+          }
+        } catch (err) {
+          btn.disabled = false;
+          showErr(friendlyAuthError(err));
+        }
+      });
+
+      document.getElementById('auth-btn-reset')?.addEventListener('click', async () => {
+        const email = document.getElementById('auth-email')?.value?.trim();
+        if (!email) {
+          showErr('Enter your email address above first, then click Forgot password.');
+          return;
+        }
+        try {
+          await this.cloud.sendPasswordReset(email);
+          this.toast(`Password reset link sent to ${email}!`, 'success');
+        } catch (err) {
+          showErr(friendlyAuthError(err));
+        }
+      });
+
+      document.getElementById('auth-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const email = document.getElementById('auth-email')?.value?.trim() || '';
+        const pass = document.getElementById('auth-pass')?.value || '';
+        const name = document.getElementById('auth-name')?.value?.trim() || '';
+        const submitBtn = document.getElementById('auth-submit');
+        submitBtn.disabled = true;
+        submitBtn.textContent = isSignUp ? 'Creating account…' : 'Signing in…';
+        try {
+          if (isSignUp) {
+            await this.cloud.signUpWithEmail(email, pass, name);
+            this.closeModal();
+            this.toast('Account created! Syncing your data to the cloud…', 'success');
+          } else {
+            await this.cloud.signInWithEmail(email, pass);
+            this.closeModal();
+            this.toast(`Welcome back, ${this.cloud.displayName}!`, 'success');
+          }
+        } catch (err) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = isSignUp ? 'Create Account & Sync' : 'Sign In & Sync';
+          showErr(friendlyAuthError(err));
+        }
+      });
+    };
+
+    renderModal();
+  }
+
+  _updateAccountChrome() {
+    const btn = document.getElementById('sidebar-account-btn');
+    const dot = document.getElementById('sidebar-account-dot');
+    const lbl = document.getElementById('sidebar-account-label');
+    if (!btn || !dot || !lbl) return;
+    if (this.cloud.isSignedIn) {
+      btn.classList.add('signed-in');
+      dot.className = 'dot on';
+      lbl.textContent = this.cloud.syncing ? 'Syncing…' : this.cloud.displayName;
+      btn.title = `Signed in as ${this.cloud.user.email} — click to manage sync in Settings`;
+    } else {
+      btn.classList.remove('signed-in');
+      dot.className = 'dot';
+      lbl.textContent = 'Sign In / Sync';
+      btn.title = 'Sign in or create a free account to sync settings, workouts, routes & rides across devices';
+    }
   }
 
   // ---- Chrome, Pills, Modal & Toasts ----
@@ -864,6 +1143,7 @@ class VeloForgeApp {
 
   _updateChrome(status = this.devices.getStatus()) {
     document.getElementById('sidebar-ftp-chip').textContent = `FTP: ${this.settings.ftp} W`;
+    this._updateAccountChrome();
 
     const countEl = document.getElementById('nav-sensor-count');
     countEl.textContent = status.connectedCount;

@@ -68,4 +68,13 @@ export const STRAVA_CONFIG = {
   scope: 'read,activity:write',
 };
 
+export const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyAFjQCT0v7zq8iALaRV41OaO6mfc5k2a8Q',
+  authDomain: 'veloforge-f7720.firebaseapp.com',
+  projectId: 'veloforge-f7720',
+  storageBucket: 'veloforge-f7720.firebasestorage.app',
+  messagingSenderId: '1074166073323',
+  appId: '1:1074166073323:web:6d450b6ee1390eaa82fbae',
+};
+
 export { BUILTIN_WORKOUTS } from './workouts/library.js';
