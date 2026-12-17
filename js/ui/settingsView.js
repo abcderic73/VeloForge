@@ -88,6 +88,54 @@ export class SettingsView {
           </div>
         </div>
 
+        <!-- Strava Integration -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title" style="display:flex;align-items:center;gap:8px">
+                <span class="strava-mark" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"/>
+                  </svg>
+                </span>
+                Strava Auto-Sync
+              </h3>
+              <div class="card-sub">Connect your Strava account to automatically upload recorded rides &amp; workouts as <code>.FIT</code> activities.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              ${this.app.strava.isConnected ? `
+                <span class="strava-connected-pill">
+                  <span class="dot" style="background:#22c55e"></span>
+                  Connected as <strong>${esc(this.app.strava.athleteDisplayName)}</strong>
+                </span>
+                <button class="btn btn-ghost btn-sm" id="set-btn-strava-disconnect">Disconnect</button>
+              ` : `
+                <button class="btn btn-strava" id="set-btn-strava-connect">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                    <path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"/>
+                  </svg>
+                  Connect with Strava
+                </button>
+              `}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="set-strava-auto" ${s.stravaAutoUpload !== false ? 'checked' : ''} style="accent-color:#FC4C02" />
+              Automatically upload to Strava whenever I click <strong>Save Ride</strong>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="set-strava-gps" ${s.stravaIncludeGps !== false ? 'checked' : ''} style="accent-color:#FC4C02" />
+              Include Virtual Ride GPS map &amp; elevation when uploading simulated routes
+            </label>
+            <div style="font-size:11px;color:var(--text-2);margin-top:4px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+              <span>Your Strava tokens are stored privately in your own browser only (never uploaded to a VeloForge database).</span>
+              <span style="font-weight:700;color:#FC4C02">Powered by Strava</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Power & HR Zones Reference -->
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
           <div class="card">
@@ -164,12 +212,47 @@ export class SettingsView {
         powerSmoothingSec: Number(this.container.querySelector('#set-smooth').value) || 3,
         units: this.container.querySelector('#set-units').value,
         speedSource: this.container.querySelector('#set-speed-source').value,
+        stravaAutoUpload: this.container.querySelector('#set-strava-auto').checked,
+        stravaIncludeGps: this.container.querySelector('#set-strava-gps').checked,
         audioCues: this.container.querySelector('#set-audio').checked,
         wakeLock: this.container.querySelector('#set-wakelock').checked,
       };
       await this.app.updateSettings(next);
       this.render();
     });
+
+    const stravaConnectBtn = this.container.querySelector('#set-btn-strava-connect');
+    if (stravaConnectBtn) {
+      stravaConnectBtn.addEventListener('click', () => {
+        try {
+          this.app.strava.beginOAuth();
+        } catch (err) {
+          this.app.toast(err.message, 'error');
+        }
+      });
+    }
+
+    const stravaDisconnectBtn = this.container.querySelector('#set-btn-strava-disconnect');
+    if (stravaDisconnectBtn) {
+      stravaDisconnectBtn.addEventListener('click', async () => {
+        await this.app.disconnectStrava();
+        this.render();
+      });
+    }
+
+    const stravaAutoChk = this.container.querySelector('#set-strava-auto');
+    if (stravaAutoChk) {
+      stravaAutoChk.addEventListener('change', async () => {
+        await this.app.updateSettings({ stravaAutoUpload: stravaAutoChk.checked });
+      });
+    }
+
+    const stravaGpsChk = this.container.querySelector('#set-strava-gps');
+    if (stravaGpsChk) {
+      stravaGpsChk.addEventListener('change', async () => {
+        await this.app.updateSettings({ stravaIncludeGps: stravaGpsChk.checked });
+      });
+    }
 
     this.container.querySelector('#set-btn-export').addEventListener('click', async () => {
       const backup = await db.exportBackup();
@@ -201,4 +284,8 @@ export class SettingsView {
       }
     });
   }
+}
+
+function esc(s = '') {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

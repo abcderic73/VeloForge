@@ -58,6 +58,14 @@ export const DEFAULT_SETTINGS = {
   virtualGearPreset: 'zwift-24', // zwift-24 | sram-flat | sram-rolling | sram-climbing
   trainerDifficultyPct: 50,   // 0..100% road gradient scaling for GPX simulation
   speedSource: 'virtual',     // 'virtual' (power-based physics) | 'sensor' (raw trainer/wheel speed)
+  stravaAutoUpload: true,     // Automatically upload saved rides to Strava when connected
+  stravaIncludeGps: true,     // Export GPX route rides to Strava as Virtual Rides with map
+};
+
+export const STRAVA_CONFIG = {
+  clientId: '200579',
+  workerUrl: 'https://veloforge-strava-auth.ericbuyscoffee.workers.dev',
+  scope: 'read,activity:write',
 };
 
 export { BUILTIN_WORKOUTS } from './workouts/library.js';

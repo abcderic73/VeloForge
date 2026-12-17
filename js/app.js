@@ -19,6 +19,7 @@ import { audioCues } from './utils/audio.js';
 import { wakeLock } from './utils/wakelock.js';
 import { downloadFit } from './export/fit.js';
 import { downloadTcx } from './export/tcx.js';
+import { StravaClient } from './integrations/strava.js';
 
 import { RideView } from './ui/rideView.js';
 import { WorkoutsView } from './ui/workoutsView.js';
@@ -77,6 +78,7 @@ class VeloForgeApp {
     this.rides = [];
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
+    this.strava = new StravaClient();
 
     // Rolling 3-minute live buffer (even before hitting Start Ride)
     this.rollingBuffer = [];
@@ -138,7 +140,21 @@ class VeloForgeApp {
     this._initPwa();
     this.views.ride.mount();
     this._updateChrome();
-    this.navigate('ride');
+
+    // Complete Strava OAuth login if returning from Strava authorization
+    const stravaCb = await this.strava.handleOAuthCallback();
+    if (stravaCb.handled) {
+      this.navigate('settings');
+      if (stravaCb.connected) {
+        this.toast(`Connected to Strava as ${this.strava.athleteDisplayName}! Rides can now auto-upload on Save.`, 'success');
+      } else if (stravaCb.cancelled) {
+        this.toast('Strava authorization cancelled.', 'info');
+      } else if (stravaCb.error) {
+        this.toast(`Strava login failed: ${stravaCb.error}`, 'error');
+      }
+    } else {
+      this.navigate('ride');
+    }
 
     // 1Hz heartbeat loop for ride recording, workout engine, and rolling chart
     this._tickTimer = setInterval(() => this._onSecondTick(), 1000);
@@ -490,6 +506,8 @@ class VeloForgeApp {
 
     const elevGain = Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : this.ride.elevationGainM);
     const units = this.settings.units || 'metric';
+    const stravaConnected = this.strava.isConnected;
+    const stravaAuto = this.settings.stravaAutoUpload !== false;
 
     this.openModal({
       title: 'Finish & Save Ride',
@@ -504,6 +522,12 @@ class VeloForgeApp {
           <div class="mini-stat"><div class="mini-stat-label">TSS</div><div class="mini-stat-value">${Math.round(this.ride.tss)}</div></div>
           ${elevGain > 0 ? `<div class="mini-stat"><div class="mini-stat-label">Climbed</div><div class="mini-stat-value">+${formatElevation(elevGain, units)}</div></div>` : ''}
         </div>
+        ${stravaConnected ? `
+          <label style="display:flex;align-items:center;gap:8px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(252,76,2,0.09);border:1px solid rgba(252,76,2,0.3);font-size:13px;font-weight:600;cursor:pointer">
+            <input type="checkbox" id="modal-strava-upload" ${stravaAuto ? 'checked' : ''} style="accent-color:#FC4C02" />
+            <span>Upload to Strava (${this.strava.athleteDisplayName.replace(/</g, '&lt;')})</span>
+          </label>
+        ` : ''}
         <p style="font-size:12px;color:var(--text-2);margin-top:12px">
           Saving stores this ride in your local Ride History where you can review zones and export <code>.fit</code> or <code>.tcx</code> files.
         </p>
@@ -531,7 +555,8 @@ class VeloForgeApp {
           className: 'btn btn-success',
           onClick: async () => {
             const title = document.getElementById('modal-ride-title')?.value?.trim() || defaultTitle;
-            await this._saveCurrentRide(title);
+            const uploadToStrava = Boolean(document.getElementById('modal-strava-upload')?.checked);
+            await this._saveCurrentRide(title, { uploadToStrava });
             this.closeModal();
           },
         },
@@ -539,7 +564,7 @@ class VeloForgeApp {
     });
   }
 
-  async _saveCurrentRide(title) {
+  async _saveCurrentRide(title, { uploadToStrava = false } = {}) {
     const r = this.ride;
     const saved = {
       id: `ride-${Date.now()}`,
@@ -569,14 +594,54 @@ class VeloForgeApp {
     this._resetRideState();
     this.views.history.selectedRideId = saved.id;
     this.navigate('history');
-    this.toast(`Saved "${saved.title}"! Ready for .FIT or .TCX export.`, 'success');
 
-    // Offer instant export buttons in a quick modal or just navigate to history (history has 1-click export right at the top!)
+    if (uploadToStrava && this.strava.isConnected) {
+      this.toast(`Saved "${saved.title}" — uploading to Strava…`, 'info');
+      this.uploadRideToStrava(saved.id, {
+        includeGps: this.settings.stravaIncludeGps !== false,
+      }).catch(() => {});
+    } else {
+      this.toast(`Saved "${saved.title}"! Ready for .FIT or .TCX export.`, 'success');
+    }
+  }
+
+  async uploadRideToStrava(rideId, { includeGps = true, onStatus = () => {} } = {}) {
+    const ride = this.rides.find((r) => r.id === rideId);
+    if (!ride) throw new Error('Ride not found.');
+    try {
+      const result = await this.strava.uploadRide(ride, { includeGps, onStatus });
+      const updated = {
+        ...ride,
+        stravaUploadId: result.uploadId || null,
+        stravaActivityId: result.activityId || null,
+        stravaActivityUrl: result.activityUrl || 'https://www.strava.com/athlete/training',
+        stravaUploadedAt: Date.now(),
+      };
+      await db.saveRide(updated);
+      this.rides = await db.getRides();
+      if (this.currentView === 'history') this.views.history.render();
+      this.toast(
+        result.duplicate
+          ? `"${ride.title}" is already on Strava!`
+          : `Uploaded "${ride.title}" to Strava!`,
+        'success'
+      );
+      return result;
+    } catch (err) {
+      this.toast(`Strava upload failed: ${err.message}`, 'error');
+      throw err;
+    }
+  }
+
+  async disconnectStrava() {
+    await this.strava.disconnect();
+    this.toast('Disconnected from Strava.', 'info');
   }
 
   _resetRideState() {
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
+    this.strava = new StravaClient();
     if (this.workoutEngine.hasWorkout) {
       this.workoutEngine.load(this.workoutEngine.workout);
     }

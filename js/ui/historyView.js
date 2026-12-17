@@ -62,6 +62,7 @@ export class HistoryView {
                 <span>TSS ${Math.round(r.tss || 0)}</span>
                 <span>${formatDistance(r.distanceMeters, units)} ${distUnit(units)}</span>
                 ${r.elevationGainM > 0 ? `<span>⛰️ +${formatElevation(r.elevationGainM, units)}</span>` : ''}
+                ${r.stravaActivityUrl ? `<span style="color:#FC4C02;font-weight:700">Strava ✓</span>` : ''}
               </div>
             </div>
           `).join('')}
@@ -82,6 +83,15 @@ export class HistoryView {
                     <span>Virtual Ride Map (GPS)</span>
                   </label>
                 ` : ''}
+                ${selected.stravaActivityUrl ? `
+                  <a class="strava-synced-badge" href="${esc(selected.stravaActivityUrl)}" target="_blank" rel="noopener">
+                    View on Strava ↗
+                  </a>
+                ` : this.app.strava.isConnected ? `
+                  <button class="btn btn-strava btn-sm" id="hv-btn-strava">⬆ Upload to Strava</button>
+                ` : `
+                  <button class="btn btn-ghost btn-sm" id="hv-btn-strava-setup" title="Connect Strava in Settings for 1-click uploads">Connect Strava</button>
+                `}
                 <button class="btn btn-primary btn-sm" id="hv-btn-fit">⬇ Export .FIT</button>
                 <button class="btn btn-ghost btn-sm" id="hv-btn-tcx">⬇ Export .TCX</button>
                 <button class="btn btn-danger btn-sm" id="hv-btn-del">🗑️ Delete</button>
@@ -169,6 +179,29 @@ export class HistoryView {
       gpsChk.addEventListener('change', () => {
         this.includeGpsOnExport = gpsChk.checked;
       });
+    }
+
+    const stravaBtn = this.container.querySelector('#hv-btn-strava');
+    if (stravaBtn) {
+      stravaBtn.addEventListener('click', async () => {
+        const includeGps = hasGps ? this.includeGpsOnExport : false;
+        stravaBtn.disabled = true;
+        stravaBtn.textContent = 'Uploading…';
+        try {
+          await this.app.uploadRideToStrava(selected.id, {
+            includeGps,
+            onStatus: (msg) => { stravaBtn.textContent = msg; },
+          });
+        } catch {
+          stravaBtn.disabled = false;
+          stravaBtn.textContent = '⬆ Upload to Strava';
+        }
+      });
+    }
+
+    const stravaSetupBtn = this.container.querySelector('#hv-btn-strava-setup');
+    if (stravaSetupBtn) {
+      stravaSetupBtn.addEventListener('click', () => this.app.navigate('settings'));
     }
 
     this.container.querySelector('#hv-btn-fit').addEventListener('click', () => {
