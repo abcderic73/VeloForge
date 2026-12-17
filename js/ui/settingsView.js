@@ -240,6 +240,19 @@ export class SettingsView {
             </div>
           </div>
         </div>
+
+        <!-- Support VeloForge -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">☕ Support VeloForge</h3>
+              <div class="card-sub">VeloForge is 100% free with no subscriptions or ads. Enjoying your rides? Help cover hosting &amp; fuel new features!</div>
+            </div>
+            <a class="btn btn-coffee btn-sm" href="https://buymeacoffee.com/veloforge" target="_blank" rel="noopener">
+              ☕ Buy Me a Coffee
+            </a>
+          </div>
+        </div>
       </div>
     `;
 
