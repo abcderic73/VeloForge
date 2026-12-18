@@ -599,6 +599,92 @@ button, input, select, textarea {
   background: rgba(34, 197, 94, 0.08);
 }
 
+.feedback-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.08);
+  color: #7dd3fc;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.feedback-pill:hover {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.58);
+  color: #bae6fd;
+}
+
+:root[data-theme="light"] .feedback-pill {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.35);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .feedback-pill:hover {
+  background: rgba(2, 132, 199, 0.16);
+  color: #0c4a6e;
+}
+
+.feedback-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.feedback-cat-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-0);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.feedback-cat-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+
+.feedback-cat-btn.active {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--text-0);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+}
+
+.feedback-diag-preview {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-0);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  max-height: 130px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .coffee-pill {
   display: flex;
   align-items: center;
@@ -1475,7 +1561,10 @@ button, input, select, textarea {
 
 .modal-card {
   width: 100%;
-  max-width: 480px;
+  max-width: 500px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -1489,6 +1578,7 @@ button, input, select, textarea {
   justify-content: space-between;
   padding: 16px 18px;
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .modal-header h2 {
@@ -1498,6 +1588,7 @@ button, input, select, textarea {
 
 .modal-body {
   padding: 18px;
+  overflow-y: auto;
 }
 
 .modal-footer {
@@ -1507,6 +1598,7 @@ button, input, select, textarea {
   padding: 14px 18px;
   border-top: 1px solid var(--border);
   background: rgba(9, 13, 20, 0.45);
+  flex-shrink: 0;
 }
 
 .toast-stack {

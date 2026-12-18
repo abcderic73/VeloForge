@@ -21,6 +21,14 @@ import { downloadFit } from './export/fit.js';
 import { downloadTcx } from './export/tcx.js';
 import { StravaClient } from './integrations/strava.js';
 import { CloudSyncClient, friendlyAuthError } from './integrations/firebaseSync.js';
+import {
+  FEEDBACK_CATEGORIES,
+  getCategoryMeta,
+  getGitHubIssuesUrl,
+  collectDiagnostics,
+  formatDiagnosticsPreview,
+  submitFeedback,
+} from './integrations/feedback.js';
 
 import { RideView } from './ui/rideView.js';
 import { WorkoutsView } from './ui/workoutsView.js';
@@ -227,6 +235,12 @@ class VeloForgeApp {
       });
     }
 
+    // Sidebar Feedback button
+    const feedbackBtn = document.getElementById('sidebar-feedback-btn');
+    if (feedbackBtn) {
+      feedbackBtn.addEventListener('click', () => this.openFeedbackModal());
+    }
+
     // Modal close
     document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
     document.getElementById('modal-backdrop').addEventListener('click', (e) => {
@@ -235,6 +249,11 @@ class VeloForgeApp {
 
     // Helpful keyboard shortcuts on Ride view
     window.addEventListener('keydown', (e) => {
+      const modalOpen = !document.getElementById('modal-backdrop').classList.contains('hidden');
+      if (modalOpen) {
+        if (e.key === 'Escape') this.closeModal();
+        return;
+      }
       if (this.currentView !== 'ride') return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       if (e.code === 'Space') {
@@ -1115,6 +1134,200 @@ class VeloForgeApp {
     };
 
     renderModal();
+  }
+
+  openFeedbackModal(initialCategory = 'bug') {
+    let category = getCategoryMeta(initialCategory).id;
+    let draftTitle = '';
+    let draftDesc = '';
+    let draftEmail = this.cloud.isSignedIn ? (this.cloud.user?.email || '') : '';
+    let draftName = this.cloud.isSignedIn ? (this.cloud.user?.displayName || '') : '';
+    let includeDiag = getCategoryMeta(category).defaultDiagnostics;
+    let showDiagPreview = false;
+
+    const escAttr = (s = '') =>
+      String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const renderSuccess = (res) => {
+      this.openModal({
+        title: 'Feedback Sent — Thank You!',
+        bodyHtml: `
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35)">
+              <span style="font-size:22px">✅</span>
+              <div>
+                <div style="font-weight:700;color:var(--text-0)">Report received!</div>
+                <div style="font-size:12px;color:var(--text-1);margin-top:2px">
+                  Your feedback has been saved and will automatically appear in our GitHub issue tracker shortly.
+                </div>
+              </div>
+            </div>
+
+            <a class="btn btn-ghost" href="${getGitHubIssuesUrl()}" target="_blank" rel="noopener" style="justify-content:center;text-decoration:none">
+              View VeloForge Issues on GitHub ↗
+            </a>
+          </div>
+        `,
+        footerButtons: [
+          { label: 'Send Another', className: 'btn btn-ghost', onClick: () => this.openFeedbackModal(category) },
+          { label: 'Done', className: 'btn btn-primary', onClick: () => this.closeModal() },
+        ],
+      });
+    };
+
+    const renderForm = () => {
+      const meta = getCategoryMeta(category);
+      const diag = collectDiagnostics(this, {
+        includeBleLogs: category === 'bug' || category === 'sensor',
+      });
+
+      this.openModal({
+        title: 'Send Feedback to VeloForge',
+        bodyHtml: `
+          <form id="fb-form" style="display:flex;flex-direction:column;gap:11px">
+            <div>
+              <div style="font-size:12px;font-weight:600;color:var(--text-1);margin-bottom:6px">What kind of feedback is this?</div>
+              <div class="feedback-cat-grid">
+                ${FEEDBACK_CATEGORIES.map((c) => `
+                  <button type="button" class="feedback-cat-btn ${c.id === category ? 'active' : ''}" data-fb-cat="${c.id}">
+                    <span>${c.icon}</span>
+                    <span>${c.label}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="fb-title">Summary</label>
+              <input class="input" id="fb-title" type="text" required minlength="3" maxlength="160"
+                placeholder="${escAttr(meta.titlePlaceholder)}" value="${escAttr(draftTitle)}" />
+            </div>
+
+            <div class="field">
+              <label for="fb-desc">Details</label>
+              <textarea class="textarea" id="fb-desc" rows="4" required minlength="5" maxlength="4000"
+                placeholder="${escAttr(meta.descPlaceholder)}">${escAttr(draftDesc)}</textarea>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div class="field">
+                <label for="fb-name">Your Name <span style="font-weight:400;color:var(--text-2)">(optional)</span></label>
+                <input class="input" id="fb-name" type="text" maxlength="80" placeholder="Anonymous Rider" value="${escAttr(draftName)}" />
+              </div>
+              <div class="field">
+                <label for="fb-email">Reply Email <span style="font-weight:400;color:var(--text-2)">(optional, private)</span></label>
+                <input class="input" id="fb-email" type="email" maxlength="160" placeholder="you@example.com" value="${escAttr(draftEmail)}" />
+              </div>
+            </div>
+            <div class="field-hint" style="margin-top:-6px">
+              No GitHub account needed. Reports post to our <a href="${getGitHubIssuesUrl()}" target="_blank" rel="noopener" style="color:var(--accent)">GitHub Issues</a>; your email stays private in Firebase and is never posted publicly.
+            </div>
+
+            <!-- Anti-spam honeypot (hidden from humans) -->
+            <input type="text" id="fb-website" tabindex="-1" autocomplete="off" aria-hidden="true"
+              style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" />
+
+            <div style="padding:9px 11px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border)">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;cursor:pointer;color:var(--text-1)">
+                  <input type="checkbox" id="fb-diag" ${includeDiag ? 'checked' : ''} style="accent-color:var(--accent);cursor:pointer" />
+                  Include browser &amp; sensor diagnostics${category === 'bug' || category === 'sensor' ? ' (+ recent BLE log)' : ''}
+                </label>
+                <button type="button" class="btn btn-ghost btn-sm" id="fb-toggle-preview" style="border:none;padding:2px 6px;font-size:11px;color:var(--accent)">
+                  ${showDiagPreview ? 'Hide preview' : 'Preview'}
+                </button>
+              </div>
+              <pre id="fb-diag-preview" class="feedback-diag-preview ${showDiagPreview ? '' : 'hidden'}">${escAttr(formatDiagnosticsPreview(diag))}</pre>
+            </div>
+
+            <div id="fb-error" class="hidden" style="font-size:12px;color:#fca5a5;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.35);padding:9px 11px;border-radius:8px;line-height:1.45"></div>
+
+            <button type="submit" class="btn btn-primary" id="fb-submit" style="width:100%;justify-content:center;margin-top:2px">
+              🚀 Submit ${meta.label}
+            </button>
+          </form>
+        `,
+        footerButtons: [
+          { label: 'Cancel', className: 'btn btn-ghost', onClick: () => this.closeModal() },
+        ],
+      });
+
+      const captureDraft = () => {
+        draftTitle = document.getElementById('fb-title')?.value || '';
+        draftDesc = document.getElementById('fb-desc')?.value || '';
+        draftName = document.getElementById('fb-name')?.value || '';
+        draftEmail = document.getElementById('fb-email')?.value || '';
+        includeDiag = Boolean(document.getElementById('fb-diag')?.checked);
+      };
+
+      document.querySelectorAll('[data-fb-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          captureDraft();
+          category = btn.dataset.fbCat;
+          includeDiag = getCategoryMeta(category).defaultDiagnostics;
+          renderForm();
+        });
+      });
+
+      document.getElementById('fb-diag')?.addEventListener('change', (e) => {
+        includeDiag = e.target.checked;
+      });
+
+      document.getElementById('fb-toggle-preview')?.addEventListener('click', () => {
+        showDiagPreview = !showDiagPreview;
+        const pre = document.getElementById('fb-diag-preview');
+        const toggleBtn = document.getElementById('fb-toggle-preview');
+        if (pre) pre.classList.toggle('hidden', !showDiagPreview);
+        if (toggleBtn) toggleBtn.textContent = showDiagPreview ? 'Hide preview' : 'Preview';
+      });
+
+      document.getElementById('fb-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        captureDraft();
+        const submitBtn = document.getElementById('fb-submit');
+        const errEl = document.getElementById('fb-error');
+        if (errEl) errEl.classList.add('hidden');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Submitting…';
+
+        try {
+          const freshDiag = collectDiagnostics(this, {
+            includeBleLogs: category === 'bug' || category === 'sensor',
+          });
+          const res = await submitFeedback({
+            category,
+            title: draftTitle,
+            description: draftDesc,
+            contactEmail: draftEmail,
+            reporterName: draftName,
+            includeDiagnostics: includeDiag,
+            diagnostics: freshDiag,
+            honeypot: document.getElementById('fb-website')?.value || '',
+            cloud: this.cloud,
+          });
+          this.toast('Feedback received — thank you!', 'success');
+          renderSuccess(res);
+        } catch (err) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = `🚀 Submit ${getCategoryMeta(category).label}`;
+          if (errEl) {
+            errEl.innerHTML = `
+              <div>${escAttr(err?.message || 'Could not submit feedback right now.')}</div>
+              ${err?.fallbackGithubUrl ? `
+                <div style="margin-top:6px">
+                  <a href="${escAttr(err.fallbackGithubUrl)}" target="_blank" rel="noopener" style="color:#7dd3fc;font-weight:600">
+                    Open pre-filled issue on GitHub instead ↗
+                  </a>
+                </div>
+              ` : ''}
+            `;
+            errEl.classList.remove('hidden');
+          }
+        }
+      });
+    };
+
+    renderForm();
   }
 
   _updateAccountChrome() {

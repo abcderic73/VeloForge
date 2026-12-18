@@ -77,4 +77,8 @@ export const FIREBASE_CONFIG = {
   appId: '1:1074166073323:web:6d450b6ee1390eaa82fbae',
 };
 
+export const FEEDBACK_CONFIG = {
+  repo: 'abcderic73/VeloForge',
+};
+
 export { BUILTIN_WORKOUTS } from './workouts/library.js';

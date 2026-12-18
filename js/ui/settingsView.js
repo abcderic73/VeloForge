@@ -4,6 +4,7 @@
 
 import { POWER_ZONES, HR_ZONES } from '../config.js';
 import { db } from '../storage/db.js';
+import { getGitHubIssuesUrl } from '../integrations/feedback.js';
 
 export class SettingsView {
   constructor(container, app) {
@@ -241,6 +242,20 @@ export class SettingsView {
           </div>
         </div>
 
+        <!-- Feedback & Bug Reports -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">💬 Feedback &amp; Bug Reports</h3>
+              <div class="card-sub">Found a bug, sensor pairing quirk, or feature idea? Send it straight to our GitHub issue tracker — no GitHub account required.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" id="set-btn-feedback">💬 Send Feedback</button>
+              <a class="btn btn-ghost btn-sm" href="${getGitHubIssuesUrl()}" target="_blank" rel="noopener">View Issues on GitHub ↗</a>
+            </div>
+          </div>
+        </div>
+
         <!-- Support VeloForge -->
         <div class="card">
           <div class="card-header" style="flex-wrap:wrap">
@@ -320,6 +335,10 @@ export class SettingsView {
         await this.app.updateSettings({ stravaIncludeGps: stravaGpsChk.checked });
       });
     }
+
+    this.container.querySelector('#set-btn-feedback')?.addEventListener('click', () => {
+      this.app.openFeedbackModal();
+    });
 
     this.container.querySelector('#set-btn-export').addEventListener('click', async () => {
       const backup = await db.exportBackup();

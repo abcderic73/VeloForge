@@ -290,6 +290,34 @@ export class CloudSyncClient {
     this._markSynced();
   }
 
+  /**
+   * Save a feedback / bug report record into top-level /feedback collection.
+   * Works for both guests and signed-in users (stores private reply email safely in Firestore
+   * so user emails never have to be exposed in public GitHub Issues).
+   */
+  async submitFeedback(record) {
+    await this._ensureReady();
+    const { collection, addDoc } = this._sdk.fsMod;
+    const payload = toFirestoreSafe({
+      category: String(record.category || 'general').slice(0, 32),
+      title: String(record.title || '').slice(0, 200),
+      description: String(record.description || '').slice(0, 4000),
+      contactEmail: String(record.contactEmail || '').slice(0, 160),
+      reporterName: String(record.reporterName || '').slice(0, 100),
+      uid: this.user?.uid || null,
+      signedIn: this.isSignedIn,
+      includeDiagnostics: Boolean(record.includeDiagnostics),
+      diagnostics: record.diagnostics || null,
+      issueNumber: null,
+      issueUrl: null,
+      githubSynced: false,
+      appOrigin: window.location.origin,
+      createdAt: Date.now(),
+    });
+    const ref = await addDoc(collection(this._db, 'feedback'), payload);
+    return ref.id;
+  }
+
   // ---- Full Two-Way Merge Sync (Settings + Workouts + Routes + Rides) ----
   async syncAll({ localSettings, localWorkouts, localRoutes, localRides }) {
     if (!this.isSignedIn || !this._db) return null;

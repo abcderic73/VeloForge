@@ -1,0 +1,34 @@
+name: Sync Firebase Feedback to GitHub Issues
+
+on:
+  schedule:
+    # Check Firestore for new user feedback every 15 minutes
+    - cron: '*/15 * * * *'
+  # Also allow clicking "Run workflow" manually in the Actions tab anytime
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: sync-veloforge-feedback
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Sync unsynced Firestore feedback to GitHub Issues
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node .github/scripts/sync-feedback.mjs
