@@ -62,6 +62,7 @@ export class HistoryView {
                 <span>TSS ${Math.round(r.tss || 0)}</span>
                 <span>${formatDistance(r.distanceMeters, units)} ${distUnit(units)}</span>
                 ${r.elevationGainM > 0 ? `<span>⛰️ +${formatElevation(r.elevationGainM, units)}</span>` : ''}
+                ${r.simulated ? `<span style="color:#c084fc;font-weight:700">🎮 Simulated</span>` : ''}
                 ${r.stravaActivityUrl ? `<span style="color:#FC4C02;font-weight:700">Strava ✓</span>` : ''}
               </div>
             </div>
@@ -73,7 +74,10 @@ export class HistoryView {
           <div class="card">
             <div class="card-header" style="flex-wrap:wrap">
               <div>
-                <h3 class="card-title" style="font-size:18px">${esc(selected.title || 'Indoor Ride')}</h3>
+                <h3 class="card-title" style="font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <span>${esc(selected.title || 'Indoor Ride')}</span>
+                  ${selected.simulated ? `<span class="badge" style="background:rgba(168,85,247,0.18);color:#c084fc;font-size:11px">🎮 Simulated</span>` : ''}
+                </h3>
                 <div class="card-sub">${new Date(selected.startedAt).toLocaleString()} • FTP used: ${selected.ftpUsed || ftp} W</div>
               </div>
               <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -83,7 +87,11 @@ export class HistoryView {
                     <span>Virtual Ride Map (GPS)</span>
                   </label>
                 ` : ''}
-                ${selected.stravaActivityUrl ? `
+                ${selected.simulated ? `
+                  <span class="badge" style="padding:6px 10px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.32);color:#c084fc;font-size:12px" title="Rides recorded using the Virtual Trainer Simulator cannot be posted to Strava to protect metrics and segments.">
+                    🚫 Strava Disabled (Simulated)
+                  </span>
+                ` : selected.stravaActivityUrl ? `
                   <a class="strava-synced-badge" href="${esc(selected.stravaActivityUrl)}" target="_blank" rel="noopener">
                     View on Strava ↗
                   </a>
@@ -212,7 +220,12 @@ export class HistoryView {
         : selected.elevationGainM > 0
           ? 'Indoor Ride .FIT (with elevation)'
           : '.FIT file';
-      this.app.toast(`Downloaded ${label} — ready for Strava / Garmin / Intervals.icu!`, 'success');
+      this.app.toast(
+        selected.simulated
+          ? `Downloaded simulated ${label} (local testing only — not for Strava).`
+          : `Downloaded ${label} — ready for Strava / Garmin / Intervals.icu!`,
+        'success'
+      );
     });
 
     this.container.querySelector('#hv-btn-tcx').addEventListener('click', () => {

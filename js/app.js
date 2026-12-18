@@ -58,6 +58,7 @@ function createEmptyRide() {
     elevationM: 0,
     elevationGainM: 0,
     hasElevation: false,
+    usedSimulator: false,
     samples: [],        // 1Hz samples: { t, p, hr, cad, spd, d, tgt, ele?, grd? }
     powerSamples: [],   // raw power array for NP
     sumPower: 0,
@@ -393,6 +394,16 @@ class VeloForgeApp {
     if (this.ride.active && !this.ride.paused) {
       this.ride.elapsedSec += 1;
 
+      // Latch simulated flag if the Virtual Trainer Simulator is active at any point during the ride
+      if (
+        status.simulatorRunning ||
+        tel.powerSource === 'Simulator' ||
+        tel.hrSource === 'Simulator' ||
+        tel.cadenceSource === 'Simulator'
+      ) {
+        this.ride.usedSimulator = true;
+      }
+
       let wState = null;
       let rState = null;
       const p = Math.max(0, Math.round(tel.power || 0));
@@ -493,6 +504,7 @@ class VeloForgeApp {
       this.ride.active = true;
       this.ride.paused = false;
       this.ride.startedAt = Date.now();
+      this.ride.usedSimulator = Boolean(this.devices.simulator.running);
       this.lastRouteSpeedKmh = null;
       if (this.routeEngine.hasRoute) {
         this.devices.mode = 'sim';
@@ -546,6 +558,8 @@ class VeloForgeApp {
 
     const elevGain = Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : this.ride.elevationGainM);
     const units = this.settings.units || 'metric';
+    const isSimulated = Boolean(this.ride.usedSimulator || this.devices.simulator.running);
+    if (isSimulated) this.ride.usedSimulator = true;
     const stravaConnected = this.strava.isConnected;
     const stravaAuto = this.settings.stravaAutoUpload !== false;
 
@@ -562,7 +576,15 @@ class VeloForgeApp {
           <div class="mini-stat"><div class="mini-stat-label">TSS</div><div class="mini-stat-value">${Math.round(this.ride.tss)}</div></div>
           ${elevGain > 0 ? `<div class="mini-stat"><div class="mini-stat-label">Climbed</div><div class="mini-stat-value">+${formatElevation(elevGain, units)}</div></div>` : ''}
         </div>
-        ${stravaConnected ? `
+        ${isSimulated ? `
+          <div style="display:flex;align-items:flex-start;gap:8px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.35);font-size:12px;color:var(--text-1);line-height:1.45">
+            <span style="font-size:15px">🎮</span>
+            <div>
+              <strong style="color:var(--text-0)">Simulated Ride — Strava Upload Disabled</strong><br/>
+              Rides recorded with the Virtual Trainer Simulator are saved locally only and cannot be posted to Strava to protect activity metrics and segments.
+            </div>
+          </div>
+        ` : stravaConnected ? `
           <label style="display:flex;align-items:center;gap:8px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(252,76,2,0.09);border:1px solid rgba(252,76,2,0.3);font-size:13px;font-weight:600;cursor:pointer">
             <input type="checkbox" id="modal-strava-upload" ${stravaAuto ? 'checked' : ''} style="accent-color:#FC4C02" />
             <span>Upload to Strava (${this.strava.athleteDisplayName.replace(/</g, '&lt;')})</span>
@@ -595,7 +617,7 @@ class VeloForgeApp {
           className: 'btn btn-success',
           onClick: async () => {
             const title = document.getElementById('modal-ride-title')?.value?.trim() || defaultTitle;
-            const uploadToStrava = Boolean(document.getElementById('modal-strava-upload')?.checked);
+            const uploadToStrava = !isSimulated && Boolean(document.getElementById('modal-strava-upload')?.checked);
             await this._saveCurrentRide(title, { uploadToStrava });
             this.closeModal();
           },
@@ -626,6 +648,7 @@ class VeloForgeApp {
       workoutId: this.workoutEngine.workout?.id || null,
       routeId: this.routeEngine.route?.id || null,
       elevationGainM: Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : r.elevationGainM),
+      simulated: Boolean(r.usedSimulator),
       updatedAt: Date.now(),
       samples: r.samples,
     };
@@ -639,11 +662,13 @@ class VeloForgeApp {
     this.views.history.selectedRideId = saved.id;
     this.navigate('history');
 
-    if (uploadToStrava && this.strava.isConnected) {
+    if (uploadToStrava && !saved.simulated && this.strava.isConnected) {
       this.toast(`Saved "${saved.title}" — uploading to Strava…`, 'info');
       this.uploadRideToStrava(saved.id, {
         includeGps: this.settings.stravaIncludeGps !== false,
       }).catch(() => {});
+    } else if (saved.simulated) {
+      this.toast(`Saved simulated ride "${saved.title}" locally (Strava upload disabled).`, 'info');
     } else {
       this.toast(`Saved "${saved.title}"! Ready for .FIT or .TCX export.`, 'success');
     }
@@ -652,6 +677,11 @@ class VeloForgeApp {
   async uploadRideToStrava(rideId, { includeGps = true, onStatus = () => {} } = {}) {
     const ride = this.rides.find((r) => r.id === rideId);
     if (!ride) throw new Error('Ride not found.');
+    if (ride.simulated) {
+      const msg = 'Simulated rides cannot be uploaded to Strava.';
+      this.toast(msg, 'error');
+      throw new Error(msg);
+    }
     try {
       const result = await this.strava.uploadRide(ride, { includeGps, onStatus });
       const updated = {

@@ -212,6 +212,9 @@ export class StravaClient {
    */
   async uploadRide(ride, { includeGps = true, onStatus = () => {} } = {}) {
     if (!ride) throw new Error('No ride data to upload.');
+    if (ride.simulated) {
+      throw new Error('Simulated rides cannot be uploaded to Strava.');
+    }
     onStatus('Authorizing…');
     const accessToken = await this.getValidAccessToken();
 
