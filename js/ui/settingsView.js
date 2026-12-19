@@ -5,6 +5,7 @@
 import { POWER_ZONES, HR_ZONES } from '../config.js';
 import { db } from '../storage/db.js';
 import { getGitHubIssuesUrl } from '../integrations/feedback.js';
+import { APP_VERSION, CHANGELOG } from '../changelog.js';
 
 export class SettingsView {
   constructor(container, app) {
@@ -242,6 +243,17 @@ export class SettingsView {
           </div>
         </div>
 
+        <!-- What's New & Changelog -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">✨ What’s New &amp; Changelog <span class="badge" style="margin-left:6px;background:rgba(56,189,248,0.16);color:var(--accent);font-family:var(--font-mono)">v${APP_VERSION}</span></h3>
+              <div class="card-sub">Latest release (${CHANGELOG[0]?.date || ''}): ${esc(CHANGELOG[0]?.title || '')}</div>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="set-btn-changelog">📋 View Changelog</button>
+          </div>
+        </div>
+
         <!-- Feedback & Bug Reports -->
         <div class="card">
           <div class="card-header" style="flex-wrap:wrap">
@@ -335,6 +347,10 @@ export class SettingsView {
         await this.app.updateSettings({ stravaIncludeGps: stravaGpsChk.checked });
       });
     }
+
+    this.container.querySelector('#set-btn-changelog')?.addEventListener('click', () => {
+      this.app.openChangelogModal();
+    });
 
     this.container.querySelector('#set-btn-feedback')?.addEventListener('click', () => {
       this.app.openFeedbackModal();

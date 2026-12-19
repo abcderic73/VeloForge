@@ -22,6 +22,12 @@ import { downloadTcx } from './export/tcx.js';
 import { StravaClient } from './integrations/strava.js';
 import { CloudSyncClient, friendlyAuthError } from './integrations/firebaseSync.js';
 import {
+  APP_VERSION,
+  CHANGELOG,
+  hasUnreadChangelog,
+  markChangelogSeen,
+} from './changelog.js';
+import {
   FEEDBACK_CATEGORIES,
   getCategoryMeta,
   getGitHubIssuesUrl,
@@ -242,6 +248,13 @@ class VeloForgeApp {
     if (feedbackBtn) {
       feedbackBtn.addEventListener('click', () => this.openFeedbackModal());
     }
+
+    // Sidebar Version / Changelog button
+    const changelogBtn = document.getElementById('btn-changelog');
+    if (changelogBtn) {
+      changelogBtn.addEventListener('click', () => this.openChangelogModal());
+    }
+    this._updateVersionChrome();
 
     // Modal close
     document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
@@ -1390,6 +1403,65 @@ class VeloForgeApp {
     };
 
     renderForm();
+  }
+
+  openChangelogModal() {
+    markChangelogSeen();
+    this._updateVersionChrome();
+
+    const escHtml = (s = '') =>
+      String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const tagLabel = (type) => {
+      if (type === 'new') return 'New';
+      if (type === 'fix') return 'Fix';
+      return 'Improved';
+    };
+
+    const releasesHtml = CHANGELOG.map((rel, idx) => `
+      <div class="changelog-release">
+        <div class="changelog-release-head">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="changelog-ver-pill">v${escHtml(rel.version)}</span>
+            ${idx === 0 ? '<span class="changelog-latest-tag">Latest</span>' : ''}
+          </div>
+          <span class="changelog-date">${escHtml(rel.date)}</span>
+        </div>
+        <h4 class="changelog-release-title">${escHtml(rel.title)}</h4>
+        <ul class="changelog-items">
+          ${rel.items.map((item) => `
+            <li>
+              <span class="changelog-tag ${escHtml(item.type || 'improved')}">${tagLabel(item.type)}</span>
+              <span>${escHtml(item.text)}</span>
+            </li>
+          `).join('')}
+        </ul>
+      </div>
+    `).join('');
+
+    this.openModal({
+      title: `What’s New in VeloForge (v${APP_VERSION})`,
+      bodyHtml: `<div class="changelog-list">${releasesHtml}</div>`,
+      footerButtons: [
+        {
+          label: '💬 Send Feedback',
+          className: 'btn btn-ghost',
+          onClick: () => this.openFeedbackModal('feature'),
+        },
+        {
+          label: 'Done',
+          className: 'btn btn-primary',
+          onClick: () => this.closeModal(),
+        },
+      ],
+    });
+  }
+
+  _updateVersionChrome() {
+    const lbl = document.getElementById('version-chip-label');
+    const dot = document.getElementById('version-new-dot');
+    if (lbl) lbl.textContent = `v${APP_VERSION}`;
+    if (dot) dot.classList.toggle('hidden', !hasUnreadChangelog());
   }
 
   _updateAccountChrome() {
