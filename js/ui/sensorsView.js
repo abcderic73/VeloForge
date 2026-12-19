@@ -132,6 +132,8 @@ export class SensorsView {
             ? `<span>${s.csc.cadence ?? '--'} rpm</span><span>${(s.csc.speedKmh ?? 0).toFixed(1)} km/h</span>`
             : 'Not paired',
         })}
+
+        ${this._shifterCard(status.shifter, supported)}
       </div>
 
       <!-- BLE Diagnostic Log -->
@@ -235,6 +237,10 @@ export class SensorsView {
       setHtml('sv-live-csc', `<span style="color:#86efac">${esc(status.csc.name)}</span><span>${s.csc.cadence ?? '--'} rpm</span><span>${(s.csc.speedKmh ?? 0).toFixed(1)} km/h</span>`);
     }
 
+    if (status.shifter.connected) {
+      setHtml('sv-live-shifter', this._shifterLiveHtml(status.shifter));
+    }
+
     const logEl = this.container.querySelector('#sv-ble-log');
     if (logEl) {
       logEl.textContent = devices.bleLogs.length
@@ -242,6 +248,52 @@ export class SensorsView {
         : 'No BLE activity yet. Click a Pair button above to connect.';
       logEl.scrollTop = logEl.scrollHeight;
     }
+  }
+
+  _shifterLiveHtml(sh) {
+    if (!sh.connected) return 'Not paired';
+    const names = [];
+    if (sh.primaryConnected) names.push(esc(sh.name));
+    if (sh.secondConnected) names.push(esc(sh.secondName));
+    const bat = sh.batteryPct != null ? `<span>🔋 ${sh.batteryPct}%</span>` : '';
+    const last = sh.lastButton
+      ? `<span>Last: <strong>${esc(sh.lastButton)}</strong></span>`
+      : `<span style="color:var(--text-2)">Press any button to test…</span>`;
+    return `<span style="color:#86efac">${names.join(' + ')}</span>${bat}${last}`;
+  }
+
+  _shifterCard(sh, supported) {
+    const podCount = (sh.primaryConnected ? 1 : 0) + (sh.secondConnected ? 1 : 0);
+    return `
+      <div class="sensor-card ${sh.connected ? 'connected' : ''}">
+        <div class="sensor-card-head">
+          <div>
+            <div style="font-size:15px;font-weight:700">🎮 Zwift Click (v1 / v2)</div>
+            <div style="font-size:11px;color:var(--text-2);font-family:var(--font-mono)">Zwift Controller (0xFC82 / RC1)</div>
+          </div>
+          <span class="badge" style="${sh.connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : ''}">
+            ${sh.connected ? (podCount === 2 ? '2 Pods Connected' : 'Connected') : 'Offline'}
+          </span>
+        </div>
+        <p style="margin:0;font-size:12px;color:var(--text-2)">
+          Shifts virtual gears in Route Sim, adjusts workout bias in ERG, and controls trainer resistance.
+          <span style="display:block;margin-top:4px;font-size:11px;opacity:0.9">
+            Click v2 tip: press a button to wake before pairing. If clicks stop after ~60s, briefly connect in Zwift once to refresh its 24h unlock (or use right pod only).
+          </span>
+        </p>
+        <div class="sensor-live-box" id="sv-live-shifter">
+          ${this._shifterLiveHtml(sh)}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${sh.connected ? `
+            ${podCount < 2 ? `<button class="btn btn-ghost btn-sm" data-ble-connect="${sh.primaryConnected ? 'shifter2' : 'shifter'}" ${!supported ? 'disabled' : ''}>+ Pair 2nd Pod</button>` : ''}
+            <button class="btn btn-danger btn-sm" data-ble-disconnect="shifter">Disconnect${podCount === 2 ? ' Both' : ''}</button>
+          ` : `
+            <button class="btn btn-primary btn-sm" data-ble-connect="shifter" ${!supported ? 'disabled' : ''}>Pair Zwift Click</button>
+          `}
+        </div>
+      </div>
+    `;
   }
 
   _sensorCard({ type, icon, title, protocol, desc, connected, statusText, deviceName, supported, liveHtml }) {

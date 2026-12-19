@@ -108,6 +108,7 @@ class VeloForgeApp {
       getSettings: () => this.settings,
       onTelemetry: (tel) => this._onTelemetry(tel),
       onStatusChange: (st) => this._onDeviceStatusChange(st),
+      onButtonAction: (ev) => this._handleControllerAction(ev),
       onToast: (msg, type) => this.toast(msg, type),
     });
 
@@ -906,6 +907,37 @@ class VeloForgeApp {
     if (this.currentView === 'ride') this.views.ride.render();
   }
 
+  _handleControllerAction({ action, buttonName }) {
+    // When testing on the Sensors page, show instant live feedback without altering trainer targets
+    if (this.currentView === 'sensors') {
+      this.views.sensors.updateLive();
+      const labelMap = {
+        shiftUp: 'Shift Up (+)',
+        shiftDown: 'Shift Down (−)',
+        frontRing: 'Front Ring / Skip',
+        pause: 'Pause / Resume',
+      };
+      this.toast(`🎮 ${buttonName} → ${labelMap[action] || action}`, 'info');
+      return;
+    }
+
+    if (action === 'shiftUp') {
+      if (this.routeEngine.hasRoute) this.shiftGear(1);
+      else if (this.workoutEngine.hasWorkout) this.adjustWorkoutBias(2);
+      else this.adjustTrainerControl(1);
+    } else if (action === 'shiftDown') {
+      if (this.routeEngine.hasRoute) this.shiftGear(-1);
+      else if (this.workoutEngine.hasWorkout) this.adjustWorkoutBias(-2);
+      else this.adjustTrainerControl(-1);
+    } else if (action === 'frontRing') {
+      if (this.routeEngine.hasRoute) this.toggleFrontRing();
+      else if (this.workoutEngine.hasWorkout) this.skipInterval(1);
+    } else if (action === 'pause') {
+      if (this.ride.active && !this.ride.paused) this.pauseRide();
+      else if (this.ride.active && this.ride.paused) this.startOrResumeRide();
+    }
+  }
+
   openWorkoutInBuilder(workout) {
     this.views.builder.loadWorkout(workout);
     this.navigate('builder');
@@ -1412,6 +1444,7 @@ class VeloForgeApp {
     setPill('pill-hr', status.hr);
     setPill('pill-power', status.power);
     setPill('pill-csc', status.csc);
+    setPill('pill-shifter', status.shifter);
   }
 
   _updateRecordingBadge() {

@@ -5,14 +5,16 @@
 
 import { FTMSDriver } from './ftms.js';
 import { HeartRateDriver, CyclingPowerDriver, CSCDriver } from './sensors.js';
+import { ZwiftControllerDriver } from './zwiftController.js';
 import { VirtualTrainerSimulator } from './simulator.js';
 import { estimateSpeedKmh } from '../utils/metrics.js';
 
 export class DeviceManager {
-  constructor({ getSettings, onTelemetry, onStatusChange, onToast } = {}) {
+  constructor({ getSettings, onTelemetry, onStatusChange, onButtonAction, onToast } = {}) {
     this.getSettings = getSettings;
     this.onTelemetry = onTelemetry || (() => {});
     this.onStatusChange = onStatusChange || (() => {});
+    this.onButtonAction = onButtonAction || (() => {});
     this.onToast = onToast || (() => {});
 
     this.mode = 'erg'; // 'erg' | 'resistance' | 'sim'
@@ -84,6 +86,26 @@ export class DeviceManager {
       getWheelCircumferenceMm: () => this.getSettings().wheelCircumferenceMm || 2105,
     });
 
+    this.shifter = new ZwiftControllerDriver({
+      label: 'CLICK-1',
+      onButton: (ev) => this.onButtonAction(ev),
+      onDisconnect: () => {
+        this.onToast('Zwift Click disconnected.', 'error');
+        this._emitStatus();
+      },
+      onLog: log,
+    });
+
+    this.shifter2 = new ZwiftControllerDriver({
+      label: 'CLICK-2',
+      onButton: (ev) => this.onButtonAction(ev),
+      onDisconnect: () => {
+        this.onToast('2nd Zwift Click pod disconnected.', 'error');
+        this._emitStatus();
+      },
+      onLog: log,
+    });
+
     // Cleanly release GATT connections on tab close/reload so Windows doesn't leave stale locks
     window.addEventListener('beforeunload', () => {
       try {
@@ -91,6 +113,8 @@ export class DeviceManager {
         this.hrMonitor.disconnect();
         this.powerMeter.disconnect();
         this.cscSensor.disconnect();
+        this.shifter.disconnect();
+        this.shifter2.disconnect();
       } catch {}
     });
 
@@ -129,9 +153,19 @@ export class DeviceManager {
       hr:      { connected: this.hrMonitor.connected, name: this.hrMonitor.name, simulated: !this.hrMonitor.connected && this.simulator.running },
       power:   { connected: this.powerMeter.connected, name: this.powerMeter.name, simulated: false },
       csc:     { connected: this.cscSensor.connected, name: this.cscSensor.name, simulated: false },
+      shifter: {
+        connected: this.shifter.connected || this.shifter2.connected,
+        primaryConnected: this.shifter.connected,
+        secondConnected: this.shifter2.connected,
+        name: this.shifter.connected ? this.shifter.name : this.shifter2.name,
+        secondName: this.shifter2.name,
+        batteryPct: this.shifter.batteryPct ?? this.shifter2.batteryPct,
+        lastButton: this.shifter.lastActionAt >= this.shifter2.lastActionAt ? this.shifter.lastButton : this.shifter2.lastButton,
+        lastActionAt: Math.max(this.shifter.lastActionAt, this.shifter2.lastActionAt),
+      },
       passiveMode: this.passiveMode,
       simulatorRunning: this.simulator.running,
-      connectedCount: [this.trainer, this.hrMonitor, this.powerMeter, this.cscSensor].filter((d) => d.connected).length,
+      connectedCount: [this.trainer, this.hrMonitor, this.powerMeter, this.cscSensor, this.shifter, this.shifter2].filter((d) => d.connected).length,
       hasAnySource:
         this.trainer.connected ||
         this.hrMonitor.connected ||
@@ -147,6 +181,8 @@ export class DeviceManager {
       hr: this.hrMonitor,
       power: this.powerMeter,
       csc: this.cscSensor,
+      shifter: this.shifter,
+      shifter2: this.shifter2,
     };
     const driver = map[type];
     if (!driver) return;
@@ -163,17 +199,26 @@ export class DeviceManager {
   }
 
   disconnect(type) {
+    if (type === 'shifter') {
+      this.shifter.disconnect();
+      this.shifter2.disconnect();
+      this._emitStatus();
+      return;
+    }
     const map = {
       trainer: this.trainer,
       hr: this.hrMonitor,
       power: this.powerMeter,
       csc: this.cscSensor,
+      shifter2: this.shifter2,
     };
     const driver = map[type];
     if (!driver) return;
     driver.disconnect();
-    this.sources[type] = { updatedAt: 0 };
-    this._recomputeTelemetry();
+    if (this.sources[type]) {
+      this.sources[type] = { updatedAt: 0 };
+      this._recomputeTelemetry();
+    }
     this._emitStatus();
   }
 

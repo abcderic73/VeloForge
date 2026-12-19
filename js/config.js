@@ -23,6 +23,17 @@ export const BLE_UUIDS = {
   // Cycling Speed and Cadence Service
   CSC_SERVICE: 0x1816,
   CSC_MEASUREMENT: 0x2a5b,
+
+  // Zwift Click (v1 & v2) / Zwift Ride / Play Controller Service
+  ZWIFT_SERVICE_V2: 0xfc82,
+  ZWIFT_SERVICE_V1: '00000001-19ca-4651-86e5-fa29dcdd09d1',
+  ZWIFT_ASYNC_CHAR: '00000002-19ca-4651-86e5-fa29dcdd09d1',   // Notify (button packets)
+  ZWIFT_SYNC_RX_CHAR: '00000003-19ca-4651-86e5-fa29dcdd09d1', // Write ("RideOn" handshake)
+  ZWIFT_SYNC_TX_CHAR: '00000004-19ca-4651-86e5-fa29dcdd09d1', // Indicate (handshake ack)
+
+  // Standard Battery Service (optional)
+  BATTERY_SERVICE: 0x180f,
+  BATTERY_LEVEL: 0x2a19,
 };
 
 export const POWER_ZONES = [
