@@ -199,8 +199,20 @@ function saveCachedReleases(releases) {
   }
 }
 
+function compareSemverDesc(aVer, bVer) {
+  const a = normalizeVersion(aVer).split('.').map((n) => parseInt(n, 10) || 0);
+  const b = normalizeVersion(bVer).split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const diff = (b[i] || 0) - (a[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 /**
- * Merge live GitHub Releases with built-in fallback highlights (deduped by version).
+ * Merge live GitHub Releases with built-in fallback highlights (deduped by version,
+ * sorted newest version first so backfilling older releases on GitHub never alters order).
  */
 function mergeReleases(remoteReleases = []) {
   const seen = new Set();
@@ -220,6 +232,7 @@ function mergeReleases(remoteReleases = []) {
     merged.push({ ...b, version: ver });
   }
 
+  merged.sort((a, b) => compareSemverDesc(a.version, b.version));
   return merged;
 }
 
