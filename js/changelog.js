@@ -139,10 +139,18 @@ function parseReleaseBody(body = '') {
   const lines = String(body || '').split(/\r?\n/);
   const items = [];
   let sectionHint = null;
+  let customDate = null;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
+
+    // Optional custom date override in a GitHub Release body (e.g. "Date: Dec 13, 2026")
+    const dateMatch = line.match(/^[*_]{0,2}(?:release\s+date|released|date)[*_]{0,2}\s*:\s*[*_]{0,2}(.+?)[*_]{0,2}$/i);
+    if (dateMatch) {
+      customDate = dateMatch[1].trim();
+      continue;
+    }
 
     // Track Markdown section headers for smart tagging
     if (/^#{1,4}\s+/.test(line)) {
@@ -176,7 +184,7 @@ function parseReleaseBody(body = '') {
     }
   }
 
-  return items;
+  return { items, customDate };
 }
 
 function readCachedReleases() {
@@ -215,6 +223,9 @@ function compareSemverDesc(aVer, bVer) {
  * sorted newest version first so backfilling older releases on GitHub never alters order).
  */
 function mergeReleases(remoteReleases = []) {
+  const builtinByVer = new Map(
+    BUILTIN_RELEASES.map((b) => [normalizeVersion(b.version), b])
+  );
   const seen = new Set();
   const merged = [];
 
@@ -222,7 +233,10 @@ function mergeReleases(remoteReleases = []) {
     const ver = normalizeVersion(r.version);
     if (!ver || seen.has(ver)) continue;
     seen.add(ver);
-    merged.push({ ...r, version: ver });
+    const builtin = builtinByVer.get(ver);
+    // Preserve true historical dates for backfilled releases unless an explicit customDate was set
+    const displayDate = r.customDate || builtin?.date || r.date;
+    merged.push({ ...r, version: ver, date: displayDate });
   }
 
   for (const b of BUILTIN_RELEASES) {
@@ -272,10 +286,11 @@ export async function fetchReleases({ force = false } = {}) {
       .filter((r) => r && !r.draft && !r.prerelease)
       .map((r) => {
         const version = normalizeVersion(r.tag_name || r.name || '');
-        const items = parseReleaseBody(r.body || '');
+        const { items, customDate } = parseReleaseBody(r.body || '');
         return {
           version,
-          date: formatDate(r.published_at || r.created_at),
+          date: customDate || formatDate(r.published_at || r.created_at),
+          customDate: customDate || null,
           title: (r.name || `Release v${version}`).replace(/^v?\d+\.\d+(\.\d+)?\s*[-–:]\s*/i, '').trim() || `Release v${version}`,
           items: items.length ? items : [{ type: 'improved', text: 'General updates and improvements.' }],
           url: r.html_url || getGitHubReleasesUrl(),
