@@ -578,10 +578,15 @@ export class RideView {
 
       // Gearbox readout
       const g = rState.gear;
+      const isPhysical = g.style === 'physical';
       e.gearPresetLbl.textContent = g.shortName;
       e.gearPrimary.textContent = g.primaryLabel;
       const tSign = rState.trainerGradePct > 0 ? '+' : '';
-      e.gearSub.textContent = `${g.secondaryLabel} • Ratio ${g.ratio.toFixed(2)} • Trainer ${tSign}${rState.trainerGradePct.toFixed(1)}%`;
+      e.gearSub.textContent = isPhysical
+        ? `Pure Road Grade • Trainer & Riser ${tSign}${rState.trainerGradePct.toFixed(1)}%`
+        : `${g.secondaryLabel} • Ratio ${g.ratio.toFixed(2)} • Trainer ${tSign}${rState.trainerGradePct.toFixed(1)}%`;
+      e.btnShiftDown.classList.toggle('hidden', isPhysical);
+      e.btnShiftUp.classList.toggle('hidden', isPhysical);
       e.btnFrontRing.classList.toggle('hidden', g.style !== 'sram');
       if (g.style === 'sram') {
         const nextRing = g.chainrings[g.frontIndex === 1 ? 0 : 1];
@@ -589,15 +594,19 @@ export class RideView {
       }
       e.gearPresetSelect.value = g.presetId;
 
-      // Render cassette/gear cog bars
-      const count = g.rearCount;
-      let barsHtml = '';
-      for (let i = 0; i < count; i++) {
-        const hPct = 100 - (i / Math.max(1, count - 1)) * 68;
-        const active = i === g.rearPosition - 1 ? 'active' : '';
-        barsHtml += `<span class="cassette-cog ${active}" style="height:${hPct.toFixed(0)}%"></span>`;
+      // Render cassette/gear cog bars (or clean riser badge in Physical Cassette mode)
+      if (isPhysical) {
+        e.cassetteBars.innerHTML = `<span class="badge" style="background:rgba(56,189,248,0.14);color:var(--accent);font-size:11px;padding:4px 8px">⛰️ KICKR CLIMB / Rizer Ready</span>`;
+      } else {
+        const count = g.rearCount;
+        let barsHtml = '';
+        for (let i = 0; i < count; i++) {
+          const hPct = 100 - (i / Math.max(1, count - 1)) * 68;
+          const active = i === g.rearPosition - 1 ? 'active' : '';
+          barsHtml += `<span class="cassette-cog ${active}" style="height:${hPct.toFixed(0)}%"></span>`;
+        }
+        e.cassetteBars.innerHTML = barsHtml;
       }
-      e.cassetteBars.innerHTML = barsHtml;
 
       e.routeChartTitle.textContent = `Elevation Profile — ${rState.route.name}`;
       drawRouteElevationLive(e.routeEleCanvas, { route: rState.route, distanceM: rState.distanceM, units });

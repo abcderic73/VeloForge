@@ -54,6 +54,13 @@ export const GEARBOX_PRESETS = {
     defaultFront: 0, // 33T
     defaultRear: 6,  // 17T (33x17 = 1.94)
   },
+  'physical': {
+    id: 'physical',
+    name: 'Physical Cassette / Riser (No Virtual Shift)',
+    shortName: 'Cassette / Riser',
+    style: 'physical',
+    subtitle: 'Pure road gradient (0% virtual shift offset) — ideal for Wahoo KICKR CLIMB, Elite Rizer & real shifting',
+  },
 };
 
 // Baseline physical ratio of a typical Zwift Cog single-speed setup (~36x14 or 42x17 ≈ 2.50)
@@ -77,7 +84,7 @@ export class VirtualGearbox {
     this.presetId = p.id;
     if (p.style === 'sequential') {
       this.seqIndex = p.defaultGearIndex;
-    } else {
+    } else if (p.style === 'sram') {
       this.frontIndex = p.defaultFront;
       this.rearIndex = p.defaultRear;
     }
@@ -86,6 +93,7 @@ export class VirtualGearbox {
 
   shiftUp() {
     const p = this.preset;
+    if (p.style === 'physical') return false;
     if (p.style === 'sequential') {
       if (this.seqIndex < p.ratios.length - 1) {
         this.seqIndex += 1;
@@ -115,6 +123,7 @@ export class VirtualGearbox {
 
   shiftDown() {
     const p = this.preset;
+    if (p.style === 'physical') return false;
     if (p.style === 'sequential') {
       if (this.seqIndex > 0) {
         this.seqIndex -= 1;
@@ -159,6 +168,9 @@ export class VirtualGearbox {
 
   getRatio() {
     const p = this.preset;
+    if (p.style === 'physical') {
+      return BASELINE_RATIO;
+    }
     if (p.style === 'sequential') {
       return p.ratios[this.seqIndex];
     }
@@ -170,8 +182,10 @@ export class VirtualGearbox {
   /**
    * Equivalent FTMS Sim Grade offset (%) for a single-speed Zwift Cog trainer.
    * Easier virtual gear -> negative grade relief; harder virtual gear -> positive torque resistance.
+   * Returns 0% in Physical Cassette / Riser mode so trainers & front risers follow true road gradient.
    */
   getGradeOffsetPct() {
+    if (this.preset.style === 'physical') return 0;
     const ratio = this.getRatio();
     // 6.5 * ln(R / 2.50): gives ~ -7.8% relief at 0.75 up to +5.1% resistance at 5.49
     return Number((6.5 * Math.log(ratio / BASELINE_RATIO)).toFixed(2));
@@ -181,6 +195,25 @@ export class VirtualGearbox {
     const p = this.preset;
     const ratio = this.getRatio();
     const gradeOffsetPct = this.getGradeOffsetPct();
+
+    if (p.style === 'physical') {
+      return {
+        presetId: p.id,
+        presetName: p.name,
+        shortName: p.shortName,
+        style: 'physical',
+        gearNumber: 0,
+        maxGear: 0,
+        primaryLabel: 'Real Shifting',
+        secondaryLabel: 'Pure Road Grade • Riser Sync',
+        ratio: Number(ratio.toFixed(2)),
+        gradeOffsetPct: 0,
+        frontRing: null,
+        rearCog: null,
+        rearPosition: 0,
+        rearCount: 0,
+      };
+    }
 
     if (p.style === 'sequential') {
       return {

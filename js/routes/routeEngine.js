@@ -133,10 +133,17 @@ export class RouteEngine {
     const scaledRoadGrade = pt.grade * (this.trainerDifficultyPct / 100);
     // Descents scaled slightly gentler (50% of uphill difficulty, just like Zwift!)
     const effectiveRoadGrade = scaledRoadGrade < 0 ? scaledRoadGrade * 0.5 : scaledRoadGrade;
-    const trainerGradePct = Math.max(
-      -15,
-      Math.min(20, Number((effectiveRoadGrade + gearState.gradeOffsetPct).toFixed(1)))
+    // Pure road grade for physical risers (clamped to -10%..+20% KICKR CLIMB / Elite Rizer range)
+    const riserGradePct = Math.max(
+      -10,
+      Math.min(20, Number(effectiveRoadGrade.toFixed(1)))
     );
+    const trainerGradePct = gearState.style === 'physical'
+      ? riserGradePct
+      : Math.max(
+          -15,
+          Math.min(20, Number((effectiveRoadGrade + gearState.gradeOffsetPct).toFixed(1)))
+        );
 
     const speedKmh = this.currentSpeedMps * 3.6;
     const isCoasting = this.lastWatts <= 2 && speedKmh > 0.8;
@@ -153,6 +160,7 @@ export class RouteEngine {
       elevationGainM: Math.round(this.elevationGainM),
       roadGradePct: Number(pt.grade.toFixed(1)),
       upcomingGradePct,
+      riserGradePct,
       trainerGradePct,
       trainerDifficultyPct: this.trainerDifficultyPct,
       speedKmh,

@@ -136,12 +136,17 @@ class VeloForgeApp {
 
     this.routeEngine = new RouteEngine({
       getSettings: () => this.settings,
-      onGradeChange: (trainerGradePct) => {
+      onGradeChange: (trainerGradePct, state) => {
         if (!this.devices.passiveMode) {
-          this.devices.setSimGrade(trainerGradePct);
+          this.devices.setSimGrade(trainerGradePct, {
+            riserGradePct: state?.riserGradePct,
+          });
+        } else if (this.devices.riser.connected && state?.riserGradePct != null) {
+          this.devices.riser.setGrade(state.riserGradePct);
         }
       },
       onComplete: () => {
+        this.devices.levelRiser().catch(() => {});
         this.toast('Route complete! Awesome ride — click Finish & Save when ready.', 'success');
       },
     });
@@ -759,6 +764,7 @@ class VeloForgeApp {
       });
     }
     wakeLock.release();
+    this.devices.levelRiser().catch(() => {});
     this._updateRecordingBadge();
     this.views.ride.render();
   }
@@ -1558,6 +1564,7 @@ class VeloForgeApp {
     setPill('pill-power', status.power);
     setPill('pill-csc', status.csc);
     setPill('pill-shifter', status.shifter);
+    setPill('pill-riser', status.riser);
   }
 
   _updateRecordingBadge() {

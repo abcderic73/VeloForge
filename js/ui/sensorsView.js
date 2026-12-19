@@ -134,6 +134,8 @@ export class SensorsView {
         })}
 
         ${this._shifterCard(status.shifter, supported)}
+
+        ${this._riserCard(status.riser, status.trainer, supported)}
       </div>
 
       <!-- BLE Diagnostic Log -->
@@ -190,6 +192,19 @@ export class SensorsView {
         this.render();
       });
     });
+
+    this.container.querySelector('#sv-btn-riser-level')?.addEventListener('click', async () => {
+      await devices.riser.level();
+      this.updateLive();
+      this.app.toast('Riser leveled to 0.0%.', 'info');
+    });
+
+    this.container.querySelector('#sv-btn-riser-test')?.addEventListener('click', async () => {
+      const next = devices.riser.currentGradePct >= 4.5 ? 0 : 5;
+      await devices.riser.setGrade(next);
+      this.updateLive();
+      this.app.toast(`Sent ${next > 0 ? '+5.0%' : '0.0%'} test grade to riser.`, 'info');
+    });
   }
 
   /**
@@ -241,6 +256,10 @@ export class SensorsView {
       setHtml('sv-live-shifter', this._shifterLiveHtml(status.shifter));
     }
 
+    if (status.riser.connected) {
+      setHtml('sv-live-riser', this._riserLiveHtml(status.riser));
+    }
+
     const logEl = this.container.querySelector('#sv-ble-log');
     if (logEl) {
       logEl.textContent = devices.bleLogs.length
@@ -248,6 +267,47 @@ export class SensorsView {
         : 'No BLE activity yet. Click a Pair button above to connect.';
       logEl.scrollTop = logEl.scrollHeight;
     }
+  }
+
+  _riserLiveHtml(r) {
+    if (!r.connected) return 'Optional direct-BLE pairing (not needed for KICKR CLIMB / Elite Rizer)';
+    const sign = r.gradePct > 0 ? '+' : '';
+    return `<span style="color:#86efac">${esc(r.name)}</span><span>Incline: <strong>${sign}${Number(r.gradePct || 0).toFixed(1)}%</strong></span>`;
+  }
+
+  _riserCard(r, trainer, supported) {
+    const trainerRelayReady = trainer.connected && !trainer.passive;
+    return `
+      <div class="sensor-card ${r.connected ? 'connected' : ''}">
+        <div class="sensor-card-head">
+          <div>
+            <div style="font-size:15px;font-weight:700">⛰️ Front-End Grade Riser</div>
+            <div style="font-size:11px;color:var(--text-2);font-family:var(--font-mono)">KICKR CLIMB • Elite Rizer • FTMS (0x1826)</div>
+          </div>
+          <span class="badge" style="${r.connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : trainerRelayReady ? 'background:rgba(56,189,248,0.16);color:var(--accent)' : ''}">
+            ${r.connected ? 'Direct BLE Connected' : trainerRelayReady ? 'Auto via Trainer' : 'Optional'}
+          </span>
+        </div>
+        <p style="margin:0;font-size:12px;color:var(--text-2)">
+          <strong>Wahoo KICKR CLIMB &amp; Elite Rizer:</strong> Pair directly to your smart trainer — they automatically follow VeloForge's Sim &amp; Route grade. Pick <strong>Physical Cassette / Riser</strong> in the Route gearbox for pure hill tilt.
+          <span style="display:block;margin-top:4px;font-size:11px;opacity:0.9">
+            Have a standalone BLE riser (e.g. DIY Simcline / FTMS actuator)? Pair it directly below to follow true road gradient independent of virtual gears.
+          </span>
+        </p>
+        <div class="sensor-live-box" id="sv-live-riser">
+          ${this._riserLiveHtml(r)}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${r.connected ? `
+            <button class="btn btn-ghost btn-sm" id="sv-btn-riser-test">↕ Test +5% / 0%</button>
+            <button class="btn btn-ghost btn-sm" id="sv-btn-riser-level">Level (0%)</button>
+            <button class="btn btn-danger btn-sm" data-ble-disconnect="riser">Disconnect</button>
+          ` : `
+            <button class="btn btn-primary btn-sm" data-ble-connect="riser" ${!supported ? 'disabled' : ''}>Pair Standalone BLE Riser</button>
+          `}
+        </div>
+      </div>
+    `;
   }
 
   _shifterLiveHtml(sh) {

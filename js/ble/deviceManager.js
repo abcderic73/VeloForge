@@ -6,6 +6,7 @@
 import { FTMSDriver } from './ftms.js';
 import { HeartRateDriver, CyclingPowerDriver, CSCDriver } from './sensors.js';
 import { ZwiftControllerDriver } from './zwiftController.js';
+import { GradeRiserDriver } from './riser.js';
 import { VirtualTrainerSimulator } from './simulator.js';
 import { estimateSpeedKmh } from '../utils/metrics.js';
 
@@ -106,6 +107,14 @@ export class DeviceManager {
       onLog: log,
     });
 
+    this.riser = new GradeRiserDriver({
+      onDisconnect: () => {
+        this.onToast('Grade Riser disconnected.', 'error');
+        this._emitStatus();
+      },
+      onLog: log,
+    });
+
     // Cleanly release GATT connections on tab close/reload so Windows doesn't leave stale locks
     window.addEventListener('beforeunload', () => {
       try {
@@ -115,6 +124,7 @@ export class DeviceManager {
         this.cscSensor.disconnect();
         this.shifter.disconnect();
         this.shifter2.disconnect();
+        this.riser.disconnect();
       } catch {}
     });
 
@@ -163,9 +173,14 @@ export class DeviceManager {
         lastButton: this.shifter.lastActionAt >= this.shifter2.lastActionAt ? this.shifter.lastButton : this.shifter2.lastButton,
         lastActionAt: Math.max(this.shifter.lastActionAt, this.shifter2.lastActionAt),
       },
+      riser: {
+        connected: this.riser.connected,
+        name: this.riser.name,
+        gradePct: this.riser.currentGradePct,
+      },
       passiveMode: this.passiveMode,
       simulatorRunning: this.simulator.running,
-      connectedCount: [this.trainer, this.hrMonitor, this.powerMeter, this.cscSensor, this.shifter, this.shifter2].filter((d) => d.connected).length,
+      connectedCount: [this.trainer, this.hrMonitor, this.powerMeter, this.cscSensor, this.shifter, this.shifter2, this.riser].filter((d) => d.connected).length,
       hasAnySource:
         this.trainer.connected ||
         this.hrMonitor.connected ||
@@ -183,6 +198,7 @@ export class DeviceManager {
       csc: this.cscSensor,
       shifter: this.shifter,
       shifter2: this.shifter2,
+      riser: this.riser,
     };
     const driver = map[type];
     if (!driver) return;
@@ -211,6 +227,7 @@ export class DeviceManager {
       power: this.powerMeter,
       csc: this.cscSensor,
       shifter2: this.shifter2,
+      riser: this.riser,
     };
     const driver = map[type];
     if (!driver) return;
@@ -248,6 +265,9 @@ export class DeviceManager {
     if (this.trainer.connected && !this.passiveMode) {
       await this.trainer.setTargetPower(this.targetPower);
     }
+    if (this.riser.connected && this.riser.currentGradePct !== 0) {
+      await this.riser.level();
+    }
     if (this.simulator.running) {
       this.simulator.setTargetPower(this.targetPower);
     }
@@ -259,19 +279,39 @@ export class DeviceManager {
     if (this.trainer.connected && !this.passiveMode) {
       await this.trainer.setResistancePct(this.resistancePct);
     }
+    if (this.riser.connected && this.riser.currentGradePct !== 0) {
+      await this.riser.level();
+    }
     if (this.simulator.running) {
       this.simulator.setResistancePct(this.resistancePct);
     }
   }
 
-  async setSimGrade(gradePct) {
+  async setSimGrade(gradePct, { riserGradePct } = {}) {
     this.mode = 'sim';
     this.gradePct = Math.max(-15, Math.min(20, Number(gradePct.toFixed(1))));
     if (this.trainer.connected && !this.passiveMode) {
       await this.trainer.setSimGrade(this.gradePct);
     }
+    if (this.riser.connected) {
+      const targetRiser = typeof riserGradePct === 'number' ? riserGradePct : this.gradePct;
+      await this.riser.setGrade(targetRiser);
+    }
     if (this.simulator.running) {
       this.simulator.setSimGrade(this.gradePct);
+    }
+  }
+
+  async levelRiser() {
+    if (this.mode === 'sim' && this.trainer.connected && !this.passiveMode) {
+      this.gradePct = 0;
+      await this.trainer.setSimGrade(0);
+    }
+    if (this.riser.connected) {
+      await this.riser.level();
+    }
+    if (this.mode === 'sim' && this.simulator.running) {
+      this.simulator.setSimGrade(0);
     }
   }
 
