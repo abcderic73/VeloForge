@@ -24,6 +24,9 @@ import { CloudSyncClient, friendlyAuthError } from './integrations/firebaseSync.
 import {
   APP_VERSION,
   CHANGELOG,
+  fetchRecentCommits,
+  groupCommitsByDate,
+  getGitHubCommitsUrl,
   hasUnreadChangelog,
   markChangelogSeen,
 } from './changelog.js';
@@ -255,6 +258,8 @@ class VeloForgeApp {
       changelogBtn.addEventListener('click', () => this.openChangelogModal());
     }
     this._updateVersionChrome();
+    // Silently check GitHub for newly pushed commits to light up the unread dot
+    fetchRecentCommits().then(() => this._updateVersionChrome()).catch(() => {});
 
     // Modal close
     document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
@@ -1405,9 +1410,9 @@ class VeloForgeApp {
     renderForm();
   }
 
-  openChangelogModal() {
-    markChangelogSeen();
-    this._updateVersionChrome();
+  openChangelogModal(initialTab = 'live') {
+    let activeTab = initialTab === 'releases' ? 'releases' : 'live';
+    let liveState = { loading: true, commits: [], error: null, fromCache: false };
 
     const escHtml = (s = '') =>
       String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1418,7 +1423,7 @@ class VeloForgeApp {
       return 'Improved';
     };
 
-    const releasesHtml = CHANGELOG.map((rel, idx) => `
+    const renderReleasesHtml = () => CHANGELOG.map((rel, idx) => `
       <div class="changelog-release">
         <div class="changelog-release-head">
           <div style="display:flex;align-items:center;gap:6px">
@@ -1439,22 +1444,118 @@ class VeloForgeApp {
       </div>
     `).join('');
 
-    this.openModal({
-      title: `What’s New in VeloForge (v${APP_VERSION})`,
-      bodyHtml: `<div class="changelog-list">${releasesHtml}</div>`,
-      footerButtons: [
-        {
-          label: '💬 Send Feedback',
-          className: 'btn btn-ghost',
-          onClick: () => this.openFeedbackModal('feature'),
-        },
-        {
-          label: 'Done',
-          className: 'btn btn-primary',
-          onClick: () => this.closeModal(),
-        },
-      ],
-    });
+    const renderLiveHtml = () => {
+      if (liveState.loading) {
+        return `<div style="padding:20px 0;text-align:center;font-size:13px;color:var(--text-2)">Loading latest updates from GitHub…</div>`;
+      }
+      if (!liveState.commits.length) {
+        return `
+          <div style="padding:12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12px;color:var(--text-2);margin-bottom:14px">
+            Couldn't reach GitHub right now (${escHtml(liveState.error || 'offline')}). Showing cached release highlights below.
+          </div>
+          ${renderReleasesHtml()}
+        `;
+      }
+
+      const groups = groupCommitsByDate(liveState.commits);
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:11px;color:var(--text-2)">
+          <span>Auto-updated live from every push to <code>main</code></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="cl-btn-refresh" style="border:none;padding:2px 6px;font-size:11px;color:var(--accent)">↻ Refresh</button>
+        </div>
+        <div class="changelog-list">
+          ${groups.map((grp, gIdx) => `
+            <div class="changelog-release">
+              <div class="changelog-release-head">
+                <div style="display:flex;align-items:center;gap:6px">
+                  <span class="changelog-date" style="font-weight:700;color:var(--text-0)">${escHtml(grp.date)}</span>
+                  ${gIdx === 0 ? '<span class="changelog-latest-tag">Latest</span>' : ''}
+                </div>
+                <span class="changelog-date">${grp.items.length} update${grp.items.length === 1 ? '' : 's'}</span>
+              </div>
+              <ul class="changelog-items">
+                ${grp.items.map((c) => `
+                  <li>
+                    <span class="changelog-tag ${escHtml(c.type)}">${tagLabel(c.type)}</span>
+                    <span style="flex:1">${escHtml(c.title)}</span>
+                    <a href="${escHtml(c.url)}" target="_blank" rel="noopener" class="mono" style="font-size:10.5px;color:var(--text-2);text-decoration:none;flex-shrink:0" title="View commit on GitHub">${escHtml(c.sha)} ↗</a>
+                  </li>
+                `).join('')}
+              </ul>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    };
+
+    const renderModal = () => {
+      this.openModal({
+        title: `What’s New in VeloForge (v${APP_VERSION})`,
+        bodyHtml: `
+          <div class="segmented" style="margin-bottom:14px;width:100%;display:grid;grid-template-columns:1fr 1fr">
+            <button type="button" id="cl-tab-live" class="${activeTab === 'live' ? 'active' : ''}">🚀 Live Updates</button>
+            <button type="button" id="cl-tab-releases" class="${activeTab === 'releases' ? 'active' : ''}">✨ Release Highlights</button>
+          </div>
+          ${activeTab === 'live' ? renderLiveHtml() : `<div class="changelog-list">${renderReleasesHtml()}</div>`}
+        `,
+        footerButtons: [
+          {
+            label: 'GitHub History ↗',
+            className: 'btn btn-ghost',
+            onClick: () => window.open(getGitHubCommitsUrl(), '_blank', 'noopener'),
+          },
+          {
+            label: '💬 Send Feedback',
+            className: 'btn btn-ghost',
+            onClick: () => this.openFeedbackModal('feature'),
+          },
+          {
+            label: 'Done',
+            className: 'btn btn-primary',
+            onClick: () => this.closeModal(),
+          },
+        ],
+      });
+
+      document.getElementById('cl-tab-live')?.addEventListener('click', () => {
+        activeTab = 'live';
+        renderModal();
+      });
+      document.getElementById('cl-tab-releases')?.addEventListener('click', () => {
+        activeTab = 'releases';
+        renderModal();
+      });
+      document.getElementById('cl-btn-refresh')?.addEventListener('click', () => {
+        loadLive(true);
+      });
+    };
+
+    const loadLive = async (force = false) => {
+      liveState = { ...liveState, loading: true, error: null };
+      if (activeTab === 'live') renderModal();
+      try {
+        const res = await fetchRecentCommits({ force });
+        liveState = {
+          loading: false,
+          commits: res.commits || [],
+          error: null,
+          fromCache: Boolean(res.fromCache),
+        };
+        markChangelogSeen(res.commits?.[0]?.fullSha || null);
+        this._updateVersionChrome();
+      } catch (err) {
+        liveState = { loading: false, commits: [], error: err?.message || 'Offline', fromCache: false };
+      }
+      // Only re-render if modal is still open
+      if (!document.getElementById('modal-backdrop')?.classList.contains('hidden') && activeTab === 'live') {
+        renderModal();
+      }
+    };
+
+    markChangelogSeen();
+    this._updateVersionChrome();
+    renderModal();
+    loadLive(false);
   }
 
   _updateVersionChrome() {
