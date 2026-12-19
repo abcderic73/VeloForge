@@ -22,11 +22,10 @@ import { downloadTcx } from './export/tcx.js';
 import { StravaClient } from './integrations/strava.js';
 import { CloudSyncClient, friendlyAuthError } from './integrations/firebaseSync.js';
 import {
-  APP_VERSION,
-  CHANGELOG,
-  fetchRecentCommits,
-  groupCommitsByDate,
-  getGitHubCommitsUrl,
+  getReleases,
+  getLatestVersion,
+  fetchReleases,
+  getGitHubReleasesUrl,
   hasUnreadChangelog,
   markChangelogSeen,
 } from './changelog.js';
@@ -258,8 +257,11 @@ class VeloForgeApp {
       changelogBtn.addEventListener('click', () => this.openChangelogModal());
     }
     this._updateVersionChrome();
-    // Silently check GitHub for newly pushed commits to light up the unread dot
-    fetchRecentCommits().then(() => this._updateVersionChrome()).catch(() => {});
+    // Silently check GitHub Releases for new published highlights (ignores dev/internal commits)
+    fetchReleases().then(() => {
+      this._updateVersionChrome();
+      if (this.currentView === 'settings') this.views.settings.render();
+    }).catch(() => {});
 
     // Modal close
     document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
@@ -1410,9 +1412,8 @@ class VeloForgeApp {
     renderForm();
   }
 
-  openChangelogModal(initialTab = 'live') {
-    let activeTab = initialTab === 'releases' ? 'releases' : 'live';
-    let liveState = { loading: true, commits: [], error: null, fromCache: false };
+  openChangelogModal() {
+    let releases = getReleases();
 
     const escHtml = (s = '') =>
       String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1423,86 +1424,46 @@ class VeloForgeApp {
       return 'Improved';
     };
 
-    const renderReleasesHtml = () => CHANGELOG.map((rel, idx) => `
-      <div class="changelog-release">
-        <div class="changelog-release-head">
-          <div style="display:flex;align-items:center;gap:6px">
-            <span class="changelog-ver-pill">v${escHtml(rel.version)}</span>
-            ${idx === 0 ? '<span class="changelog-latest-tag">Latest</span>' : ''}
-          </div>
-          <span class="changelog-date">${escHtml(rel.date)}</span>
-        </div>
-        <h4 class="changelog-release-title">${escHtml(rel.title)}</h4>
-        <ul class="changelog-items">
-          ${rel.items.map((item) => `
-            <li>
-              <span class="changelog-tag ${escHtml(item.type || 'improved')}">${tagLabel(item.type)}</span>
-              <span>${escHtml(item.text)}</span>
-            </li>
-          `).join('')}
-        </ul>
-      </div>
-    `).join('');
-
-    const renderLiveHtml = () => {
-      if (liveState.loading) {
-        return `<div style="padding:20px 0;text-align:center;font-size:13px;color:var(--text-2)">Loading latest updates from GitHub…</div>`;
-      }
-      if (!liveState.commits.length) {
-        return `
-          <div style="padding:12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12px;color:var(--text-2);margin-bottom:14px">
-            Couldn't reach GitHub right now (${escHtml(liveState.error || 'offline')}). Showing cached release highlights below.
-          </div>
-          ${renderReleasesHtml()}
-        `;
-      }
-
-      const groups = groupCommitsByDate(liveState.commits);
-      return `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:11px;color:var(--text-2)">
-          <span>Auto-updated live from every push to <code>main</code></span>
-          <button type="button" class="btn btn-ghost btn-sm" id="cl-btn-refresh" style="border:none;padding:2px 6px;font-size:11px;color:var(--accent)">↻ Refresh</button>
-        </div>
-        <div class="changelog-list">
-          ${groups.map((grp, gIdx) => `
-            <div class="changelog-release">
-              <div class="changelog-release-head">
-                <div style="display:flex;align-items:center;gap:6px">
-                  <span class="changelog-date" style="font-weight:700;color:var(--text-0)">${escHtml(grp.date)}</span>
-                  ${gIdx === 0 ? '<span class="changelog-latest-tag">Latest</span>' : ''}
-                </div>
-                <span class="changelog-date">${grp.items.length} update${grp.items.length === 1 ? '' : 's'}</span>
-              </div>
-              <ul class="changelog-items">
-                ${grp.items.map((c) => `
-                  <li>
-                    <span class="changelog-tag ${escHtml(c.type)}">${tagLabel(c.type)}</span>
-                    <span style="flex:1">${escHtml(c.title)}</span>
-                    <a href="${escHtml(c.url)}" target="_blank" rel="noopener" class="mono" style="font-size:10.5px;color:var(--text-2);text-decoration:none;flex-shrink:0" title="View commit on GitHub">${escHtml(c.sha)} ↗</a>
-                  </li>
-                `).join('')}
-              </ul>
+    const renderModal = (refreshing = false) => {
+      const latestVer = releases[0]?.version || getLatestVersion();
+      const releasesHtml = releases.map((rel, idx) => `
+        <div class="changelog-release">
+          <div class="changelog-release-head">
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="changelog-ver-pill">v${escHtml(rel.version)}</span>
+              ${idx === 0 ? '<span class="changelog-latest-tag">Latest</span>' : ''}
             </div>
-          `).join('')}
-        </div>
-      `;
-    };
-
-    const renderModal = () => {
-      this.openModal({
-        title: `What’s New in VeloForge (v${APP_VERSION})`,
-        bodyHtml: `
-          <div class="segmented" style="margin-bottom:14px;width:100%;display:grid;grid-template-columns:1fr 1fr">
-            <button type="button" id="cl-tab-live" class="${activeTab === 'live' ? 'active' : ''}">🚀 Live Updates</button>
-            <button type="button" id="cl-tab-releases" class="${activeTab === 'releases' ? 'active' : ''}">✨ Release Highlights</button>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="changelog-date">${escHtml(rel.date)}</span>
+              ${rel.url ? `<a href="${escHtml(rel.url)}" target="_blank" rel="noopener" style="font-size:11px;color:var(--text-2);text-decoration:none" title="View release on GitHub">↗</a>` : ''}
+            </div>
           </div>
-          ${activeTab === 'live' ? renderLiveHtml() : `<div class="changelog-list">${renderReleasesHtml()}</div>`}
+          <h4 class="changelog-release-title">${escHtml(rel.title)}</h4>
+          <ul class="changelog-items">
+            ${(rel.items || []).map((item) => `
+              <li>
+                <span class="changelog-tag ${escHtml(item.type || 'improved')}">${tagLabel(item.type)}</span>
+                <span>${escHtml(item.text)}</span>
+              </li>
+            `).join('')}
+          </ul>
+        </div>
+      `).join('');
+
+      this.openModal({
+        title: `What’s New in VeloForge (v${latestVer})`,
+        bodyHtml: `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:11px;color:var(--text-2)">
+            <span>${refreshing ? 'Checking for new releases…' : 'Major updates & rider-facing release highlights'}</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="cl-btn-refresh" ${refreshing ? 'disabled' : ''} style="border:none;padding:2px 6px;font-size:11px;color:var(--accent)">↻ Refresh</button>
+          </div>
+          <div class="changelog-list">${releasesHtml}</div>
         `,
         footerButtons: [
           {
-            label: 'GitHub History ↗',
+            label: 'All Releases ↗',
             className: 'btn btn-ghost',
-            onClick: () => window.open(getGitHubCommitsUrl(), '_blank', 'noopener'),
+            onClick: () => window.open(getGitHubReleasesUrl(), '_blank', 'noopener'),
           },
           {
             label: '💬 Send Feedback',
@@ -1517,51 +1478,30 @@ class VeloForgeApp {
         ],
       });
 
-      document.getElementById('cl-tab-live')?.addEventListener('click', () => {
-        activeTab = 'live';
-        renderModal();
-      });
-      document.getElementById('cl-tab-releases')?.addEventListener('click', () => {
-        activeTab = 'releases';
-        renderModal();
-      });
-      document.getElementById('cl-btn-refresh')?.addEventListener('click', () => {
-        loadLive(true);
-      });
+      document.getElementById('cl-btn-refresh')?.addEventListener('click', () => refresh(true));
     };
 
-    const loadLive = async (force = false) => {
-      liveState = { ...liveState, loading: true, error: null };
-      if (activeTab === 'live') renderModal();
-      try {
-        const res = await fetchRecentCommits({ force });
-        liveState = {
-          loading: false,
-          commits: res.commits || [],
-          error: null,
-          fromCache: Boolean(res.fromCache),
-        };
-        markChangelogSeen(res.commits?.[0]?.fullSha || null);
-        this._updateVersionChrome();
-      } catch (err) {
-        liveState = { loading: false, commits: [], error: err?.message || 'Offline', fromCache: false };
-      }
-      // Only re-render if modal is still open
-      if (!document.getElementById('modal-backdrop')?.classList.contains('hidden') && activeTab === 'live') {
-        renderModal();
+    const refresh = async (force = false) => {
+      if (force) renderModal(true);
+      const res = await fetchReleases({ force });
+      releases = res.releases || getReleases();
+      markChangelogSeen(releases[0]?.version);
+      this._updateVersionChrome();
+      if (!document.getElementById('modal-backdrop')?.classList.contains('hidden')) {
+        renderModal(false);
       }
     };
 
-    markChangelogSeen();
+    markChangelogSeen(releases[0]?.version);
     this._updateVersionChrome();
-    renderModal();
-    loadLive(false);
+    renderModal(false);
+    refresh(false);
   }
 
   _updateVersionChrome() {
     const lbl = document.getElementById('version-chip-label');
     const dot = document.getElementById('version-new-dot');
-    if (lbl) lbl.textContent = `v${APP_VERSION}`;
+    if (lbl) lbl.textContent = `v${getLatestVersion()}`;
     if (dot) dot.classList.toggle('hidden', !hasUnreadChangelog());
   }
 

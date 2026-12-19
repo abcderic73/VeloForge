@@ -1,21 +1,21 @@
 // ============================================================================
-// VeloForge Release Changelog ("What's New") + Live GitHub Commits Feed
-// Automatically pulls recent commits pushed to main from GitHub's public API
-// (with local caching & offline fallback) alongside curated release highlights.
+// VeloForge Release Highlights ("What's New")
+// Automatically syncs published GitHub Releases from abcderic73/VeloForge so
+// internal/dev commits never clutter the user-facing changelog. Falls back
+// seamlessly to the built-in release highlights below when offline.
 // ============================================================================
 
 import { FEEDBACK_CONFIG } from './config.js';
 
 const SEEN_VERSION_KEY = 'veloforge_seen_changelog_version';
-const SEEN_SHA_KEY = 'veloforge_seen_changelog_sha';
-const CACHE_KEY = 'veloforge_changelog_commits_cache';
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes (stays well under GitHub's 60 req/hr limit)
+const CACHE_KEY = 'veloforge_releases_cache_v1';
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
-export const CHANGELOG = [
+export const BUILTIN_RELEASES = [
   {
     version: '1.6.0',
     date: 'Dec 18, 2026',
-    title: 'Zwift Click Support, Site Feedback & Changelog',
+    title: 'Zwift Click Support, Site Feedback & Fair Strava Uploads',
     items: [
       {
         type: 'new',
@@ -23,15 +23,11 @@ export const CHANGELOG = [
       },
       {
         type: 'new',
-        text: 'In-app Feedback & Bug Reporting (sidebar & Settings) — submit bugs, sensor issues, or feature ideas directly to our GitHub issue tracker with no GitHub account required.',
-      },
-      {
-        type: 'new',
-        text: 'Added this What’s New & Changelog viewer with automatic live updates from GitHub commits.',
+        text: 'In-app Feedback & Bug Reporting (sidebar & Settings) — report bugs, sensor quirks, or feature ideas without needing a GitHub account.',
       },
       {
         type: 'improved',
-        text: 'Rides recorded using the Virtual Trainer Simulator are now tagged as Simulated and blocked from uploading to Strava to protect rider metrics and segments.',
+        text: 'Rides recorded with the Virtual Trainer Simulator are now tagged as Simulated and blocked from uploading to Strava to protect rider metrics and segments.',
       },
     ],
   },
@@ -98,142 +94,201 @@ export const CHANGELOG = [
   },
 ];
 
-export const APP_VERSION = CHANGELOG[0]?.version || '1.0.0';
-
 function getRepo() {
   return FEEDBACK_CONFIG?.repo || 'abcderic73/VeloForge';
 }
 
-export function getGitHubCommitsUrl() {
-  return `https://github.com/${getRepo()}/commits/main`;
+export function getGitHubReleasesUrl() {
+  return `https://github.com/${getRepo()}/releases`;
 }
 
-function classifyCommit(message) {
-  const m = message.trim();
-  if (/^(fix|bug|block|prevent|resolve|patch)\b|^fix(\(.+\))?:/i.test(m)) return 'fix';
-  if (/^(add|create|implement|introduce|launch|support)\b|^feat(\(.+\))?:/i.test(m)) return 'new';
-  return 'improved';
+function normalizeVersion(tag = '') {
+  return String(tag).trim().replace(/^v/i, '');
 }
 
-function cleanCommitTitle(rawMessage) {
-  const firstLine = String(rawMessage || '').split('\n')[0].trim();
-  // Strip optional conventional-commit prefixes like "feat: " or "fix(ble): "
-  return firstLine.replace(/^(feat|fix|chore|refactor|perf|style|docs)(\([^)]+\))?:\s*/i, '');
-}
-
-function formatCommitDate(isoDate) {
+function formatDate(isoDate) {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) return 'Recent';
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function readCachedCommits() {
+function classifyItem(text, sectionHint = null) {
+  const t = text.trim();
+  if (/^(new|feature|added)\s*[:\-–]/i.test(t)) return 'new';
+  if (/^(fix|fixed|bug|bugfix)\s*[:\-–]/i.test(t)) return 'fix';
+  if (/^(improved|improvement|update|updated|changed)\s*[:\-–]/i.test(t)) return 'improved';
+  if (sectionHint) return sectionHint;
+  if (/^(fix|fixed|block|prevent|resolve|patch)\b/i.test(t)) return 'fix';
+  if (/^(add|added|new|introduce|support|launch)\b/i.test(t)) return 'new';
+  return 'improved';
+}
+
+function stripInlineMarkdown(s) {
+  return String(s || '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // [label](url) -> label
+    .replace(/[*_`~]/g, '')                  // bold / italic / code ticks
+    .replace(/^(new|feature|fix|fixed|bug|bugfix|improved|improvement|updated|changed)\s*[:\-–]\s*/i, '')
+    .trim();
+}
+
+/**
+ * Parse a GitHub Release Markdown body into clean rider-facing bullet items.
+ * Supports section headings (### New, ### Fixes, ### Improvements) and bullet lists.
+ */
+function parseReleaseBody(body = '') {
+  const lines = String(body || '').split(/\r?\n/);
+  const items = [];
+  let sectionHint = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Track Markdown section headers for smart tagging
+    if (/^#{1,4}\s+/.test(line)) {
+      const heading = line.replace(/^#{1,4}\s+/, '').toLowerCase();
+      if (/fix|bug/.test(heading)) sectionHint = 'fix';
+      else if (/new|feature|highlight/.test(heading)) sectionHint = 'new';
+      else if (/improv|chang|enhanc|update/.test(heading)) sectionHint = 'improved';
+      else sectionHint = null;
+      continue;
+    }
+
+    // Skip GitHub auto-generated "Full Changelog: https://..." footer lines
+    if (/^\*{0,2}full changelog\*{0,2}:/i.test(line)) continue;
+
+    // Bullet item (- , * , • )
+    if (/^[-*•]\s+/.test(line)) {
+      const rawText = line.replace(/^[-*•]\s+/, '').trim();
+      const type = classifyItem(rawText, sectionHint);
+      const text = stripInlineMarkdown(rawText);
+      if (text) items.push({ type, text });
+    }
+  }
+
+  // If the release body was a short plain paragraph without bullets, use it as a single item
+  if (items.length === 0) {
+    const plain = stripInlineMarkdown(
+      lines.filter((l) => l.trim() && !/^\*{0,2}full changelog\*{0,2}:/i.test(l.trim())).join(' ')
+    );
+    if (plain) {
+      items.push({ type: classifyItem(plain), text: plain });
+    }
+  }
+
+  return items;
+}
+
+function readCachedReleases() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !Array.isArray(parsed.commits)) return null;
+    if (!parsed || !Array.isArray(parsed.releases)) return null;
     return parsed;
   } catch {
     return null;
   }
 }
 
-function saveCachedCommits(commits) {
+function saveCachedReleases(releases) {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ fetchedAt: Date.now(), commits }));
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ fetchedAt: Date.now(), releases }));
   } catch {
     // Ignore storage quota errors
   }
 }
 
 /**
- * Fetch the latest commits pushed to main from GitHub's public REST API.
- * Uses a 10-minute localStorage cache and falls back cleanly when offline.
+ * Merge live GitHub Releases with built-in fallback highlights (deduped by version).
  */
-export async function fetchRecentCommits({ force = false } = {}) {
-  const cached = readCachedCommits();
+function mergeReleases(remoteReleases = []) {
+  const seen = new Set();
+  const merged = [];
+
+  for (const r of remoteReleases) {
+    const ver = normalizeVersion(r.version);
+    if (!ver || seen.has(ver)) continue;
+    seen.add(ver);
+    merged.push({ ...r, version: ver });
+  }
+
+  for (const b of BUILTIN_RELEASES) {
+    const ver = normalizeVersion(b.version);
+    if (seen.has(ver)) continue;
+    seen.add(ver);
+    merged.push({ ...b, version: ver });
+  }
+
+  return merged;
+}
+
+/**
+ * Return the best currently available release highlights synchronously
+ * (cached GitHub Releases merged with built-in highlights).
+ */
+export function getReleases() {
+  const cached = readCachedReleases();
+  return mergeReleases(cached?.releases || []);
+}
+
+export function getLatestVersion() {
+  return getReleases()[0]?.version || BUILTIN_RELEASES[0]?.version || '1.0.0';
+}
+
+/**
+ * Fetch published GitHub Releases (excluding drafts & pre-releases) and merge
+ * them on top of built-in highlights. Cached for 10 minutes in localStorage.
+ */
+export async function fetchReleases({ force = false } = {}) {
+  const cached = readCachedReleases();
   if (!force && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return { commits: cached.commits, fromCache: true, fetchedAt: cached.fetchedAt };
+    return { releases: mergeReleases(cached.releases), fromCache: true };
   }
 
   try {
-    const url = `https://api.github.com/repos/${getRepo()}/commits?sha=main&per_page=30`;
+    const url = `https://api.github.com/repos/${getRepo()}/releases?per_page=15`;
     const res = await fetch(url, {
       headers: { Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) {
       throw new Error(`GitHub API HTTP ${res.status}`);
     }
-    const rawList = await res.json();
-    const commits = (Array.isArray(rawList) ? rawList : [])
-      .map((item) => {
-        const rawMsg = item?.commit?.message || '';
-        const title = cleanCommitTitle(rawMsg);
+    const raw = await res.json();
+    const remote = (Array.isArray(raw) ? raw : [])
+      .filter((r) => r && !r.draft && !r.prerelease)
+      .map((r) => {
+        const version = normalizeVersion(r.tag_name || r.name || '');
+        const items = parseReleaseBody(r.body || '');
         return {
-          sha: String(item?.sha || '').slice(0, 7),
-          fullSha: String(item?.sha || ''),
-          title,
-          type: classifyCommit(rawMsg),
-          dateIso: item?.commit?.author?.date || item?.commit?.committer?.date || '',
-          dateLabel: formatCommitDate(item?.commit?.author?.date || item?.commit?.committer?.date || ''),
-          url: item?.html_url || getGitHubCommitsUrl(),
+          version,
+          date: formatDate(r.published_at || r.created_at),
+          title: (r.name || `Release v${version}`).replace(/^v?\d+\.\d+(\.\d+)?\s*[-–:]\s*/i, '').trim() || `Release v${version}`,
+          items: items.length ? items : [{ type: 'improved', text: 'General updates and improvements.' }],
+          url: r.html_url || getGitHubReleasesUrl(),
+          fromGitHub: true,
         };
       })
-      // Hide automatic merge commits so the feed reads cleanly for riders
-      .filter((c) => c.title && !/^Merge (branch|pull request|remote-tracking)\b/i.test(c.title));
+      .filter((r) => r.version);
 
-    saveCachedCommits(commits);
-    return { commits, fromCache: false, fetchedAt: Date.now() };
+    saveCachedReleases(remote);
+    return { releases: mergeReleases(remote), fromCache: false };
   } catch (err) {
-    if (cached?.commits?.length) {
-      return { commits: cached.commits, fromCache: true, stale: true, fetchedAt: cached.fetchedAt, error: err.message };
-    }
-    throw err;
+    return { releases: getReleases(), fromCache: true, error: err?.message || 'Offline' };
   }
-}
-
-/**
- * Group flat commits array into date sections for rendering.
- */
-export function groupCommitsByDate(commits = []) {
-  const groups = [];
-  const map = new Map();
-  for (const c of commits) {
-    const key = c.dateLabel || 'Recent';
-    if (!map.has(key)) {
-      const grp = { date: key, items: [] };
-      map.set(key, grp);
-      groups.push(grp);
-    }
-    map.get(key).items.push(c);
-  }
-  return groups;
-}
-
-export function getLatestCachedCommitSha() {
-  const cached = readCachedCommits();
-  return cached?.commits?.[0]?.fullSha || null;
 }
 
 export function hasUnreadChangelog() {
   try {
-    if (localStorage.getItem(SEEN_VERSION_KEY) !== APP_VERSION) return true;
-    const latestSha = getLatestCachedCommitSha();
-    const seenSha = localStorage.getItem(SEEN_SHA_KEY);
-    if (latestSha && seenSha && latestSha !== seenSha) return true;
-    return false;
+    return localStorage.getItem(SEEN_VERSION_KEY) !== getLatestVersion();
   } catch {
     return false;
   }
 }
 
-export function markChangelogSeen(latestSha = getLatestCachedCommitSha()) {
+export function markChangelogSeen(version = getLatestVersion()) {
   try {
-    localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
-    if (latestSha) {
-      localStorage.setItem(SEEN_SHA_KEY, latestSha);
-    }
+    if (version) localStorage.setItem(SEEN_VERSION_KEY, normalizeVersion(version));
   } catch {
     // Ignore storage errors in private browsing
   }
