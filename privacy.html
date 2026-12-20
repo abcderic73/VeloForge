@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>Privacy Policy — VeloForge</title>
+  <link rel="icon" type="image/png" href="veloforge-logo.png" />
+  <link rel="apple-touch-icon" href="veloforge-logo.png" />
+  <link rel="stylesheet" href="styles/main.css" />
+  <style>
+    body {
+      height: auto;
+      min-height: 100vh;
+    }
+    .legal-shell {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+    .legal-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+    }
+    .legal-brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      color: var(--text-0);
+    }
+    .legal-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .legal-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px 30px;
+      box-shadow: var(--shadow);
+    }
+    .legal-card h1 {
+      margin: 0 0 6px;
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .legal-meta {
+      font-size: 13px;
+      color: var(--text-2);
+      margin-bottom: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+    }
+    .legal-card h2 {
+      margin: 26px 0 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-0);
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .legal-card h2:first-of-type {
+      margin-top: 18px;
+    }
+    .legal-card p {
+      margin: 0 0 12px;
+      color: var(--text-1);
+      line-height: 1.65;
+    }
+    .legal-card ul {
+      margin: 0 0 14px;
+      padding-left: 20px;
+      color: var(--text-1);
+      line-height: 1.65;
+    }
+    .legal-card li {
+      margin-bottom: 6px;
+    }
+    .legal-card strong {
+      color: var(--text-0);
+    }
+    .legal-card a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .legal-card a:hover {
+      text-decoration: underline;
+    }
+    .legal-card code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      color: var(--text-0);
+    }
+    .legal-footer {
+      margin-top: 22px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    @media (max-width: 600px) {
+      .legal-card {
+        padding: 20px 18px;
+      }
+      .legal-card h1 {
+        font-size: 22px;
+      }
+    }
+  </style>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('veloforge_theme');
+        var mode = saved === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = mode;
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="legal-shell">
+    <header class="legal-topbar">
+      <a class="legal-brand" href="./">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+            <path d="M4 22L11 9L17 18L22 11L28 22" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="22" cy="11" r="2.5" fill="#22c55e"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">VeloForge</div>
+          <div class="brand-sub">BLE Trainer Studio</div>
+        </div>
+      </a>
+
+      <div class="legal-actions">
+        <button class="btn btn-sm btn-ghost" id="btn-theme-toggle" type="button">☀️ Light</button>
+        <a class="btn btn-sm btn-primary" href="./">← Back to VeloForge</a>
+      </div>
+    </header>
+
+    <main class="legal-card">
+      <h1>Privacy Policy</h1>
+      <div class="legal-meta">
+        <span><strong>Effective Date:</strong> December 19, 2026</span>
+        <span><strong>Website:</strong> <a href="https://veloforge.xyz">https://veloforge.xyz</a></span>
+      </div>
+
+      <p>
+        VeloForge (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;) is a browser-based indoor cycling trainer application.
+        We believe your training and health-related telemetry belong to you. This Privacy Policy explains what information
+        VeloForge accesses, how it is stored and used, and the choices you have.
+      </p>
+
+      <h2>1. Local-First Design &amp; Guest Mode</h2>
+      <p>
+        You can use VeloForge without creating an account. By default, all of your data is stored
+        <strong>strictly locally in your own browser</strong> using IndexedDB and <code>localStorage</code>, including:
+      </p>
+      <ul>
+        <li>Athlete settings and training zones (FTP, weight, max/resting heart rate, wheel circumference, and display preferences).</li>
+        <li>Custom and imported workouts (<code>.zwo</code>, <code>.mrc</code>, <code>.erg</code>) and uploaded GPX routes.</li>
+        <li>Recorded ride history and 1Hz telemetry (power, heart rate, cadence, speed, distance, and virtual elevation).</li>
+      </ul>
+      <p>
+        <strong>Web Bluetooth Sensors:</strong> When you pair a smart trainer, heart rate monitor, power meter,
+        speed/cadence sensor, virtual shifting controller, or gradient riser via Web Bluetooth, communication happens
+        directly between your browser and your local hardware. Sensor data is never transmitted to VeloForge servers
+        unless you explicitly opt into Cloud Sync or a third-party activity upload.
+      </p>
+
+      <h2>2. Optional Cloud Account &amp; Sync</h2>
+      <p>
+        If you choose to create a VeloForge account or sign in (using email/password or Google Sign-In), we use
+        <strong>Google Firebase Authentication</strong> and <strong>Cloud Firestore</strong> to sync your data across your devices:
+      </p>
+      <ul>
+        <li><strong>Account Information:</strong> Email address, display name, unique user ID, and profile photo URL (if signing in with Google).</li>
+        <li><strong>Synced Training Data:</strong> Your athlete settings, custom workouts, uploaded GPX routes, and saved rides stored privately under your authenticated user record.</li>
+      </ul>
+      <p>
+        Cloud Sync is entirely optional. You may sign out at any time and continue using VeloForge locally in Guest Mode.
+      </p>
+
+      <h2>3. Third-Party Integrations (Strava)</h2>
+      <p>
+        VeloForge offers an optional, user-initiated integration with <strong>Strava</strong> via OAuth 2.0:
+      </p>
+      <ul>
+        <li><strong>Profile (Read):</strong> Displays your connected Strava athlete name/profile in Settings.</li>
+        <li><strong>Activities (Write):</strong> Uploads your completed rides as binary <code>.FIT</code> files when you save a ride (if auto-upload is enabled) or click upload manually.</li>
+      </ul>
+      <p><strong>How Integration Tokens Are Handled:</strong></p>
+      <ul>
+        <li><strong>Browser-Only Token Storage:</strong> Your Strava OAuth access and refresh tokens are stored privately in your own browser&rsquo;s <code>localStorage</code> and are never saved to a VeloForge cloud database.</li>
+        <li><strong>Stateless OAuth Proxy:</strong> To keep our OAuth client secret secure, token exchange, refresh, and upload requests pass through a stateless Cloudflare Worker proxy. The proxy does not log, store, or retain your tokens or ride data.</li>
+        <li><strong>Revoking Access:</strong> You can disconnect Strava at any time in VeloForge <strong>Settings</strong> (which removes tokens from your browser and triggers Strava deauthorization), or revoke VeloForge directly inside your Strava account settings.</li>
+      </ul>
+
+      <h2>4. Feedback &amp; Bug Reports</h2>
+      <p>
+        If you submit feedback or a bug report through the in-app <strong>Send Feedback</strong> form:
+      </p>
+      <ul>
+        <li>We collect the category, title, description, optional display name, and optional reply email you enter.</li>
+        <li>If you check the optional diagnostics box, we include non-sensitive technical metadata (browser/OS info, viewport size, connected sensor names, and recent Bluetooth status logs). Diagnostics never include passwords, OAuth tokens, or personal ride telemetry.</li>
+        <li>Feedback reports (excluding your private reply email) may be published to VeloForge&rsquo;s public GitHub Issues tracker (<a href="https://github.com/abcderic73/VeloForge/issues" target="_blank" rel="noopener">github.com/abcderic73/VeloForge/issues</a>) so bugs and feature requests can be tracked transparently. Private reply emails are kept solely in Firestore and used only to follow up on your report.</li>
+      </ul>
+
+      <h2>5. How We Use Your Data (and What We Never Do)</h2>
+      <p>
+        We use your data solely to operate VeloForge&rsquo;s features: executing workouts, simulating routes, recording rides,
+        syncing across your devices (if signed in), and connecting to third-party training platforms you explicitly authorize.
+      </p>
+      <p>We <strong>never</strong>:</p>
+      <ul>
+        <li>Sell, rent, or trade your personal or fitness data to third parties.</li>
+        <li>Share your health, heart rate, or workout data with advertisers or data brokers.</li>
+        <li>Use third-party advertising trackers or cross-site advertising cookies.</li>
+        <li>Use your personal training data or third-party API data to train machine learning or AI models.</li>
+      </ul>
+
+      <h2>6. Infrastructure &amp; Sub-Processors</h2>
+      <p>VeloForge relies on a small set of trusted infrastructure providers strictly to deliver the application:</p>
+      <ul>
+        <li><strong>GitHub Pages</strong> &mdash; hosts the static web application.</li>
+        <li><strong>Google Firebase (Authentication &amp; Cloud Firestore)</strong> &mdash; powers optional Cloud Sync and feedback storage.</li>
+        <li><strong>Cloudflare Workers</strong> &mdash; handles stateless OAuth token exchange, refresh, and activity upload proxying for Strava.</li>
+      </ul>
+
+      <h2>7. Data Retention, Export &amp; Deletion</h2>
+      <p>You remain in full control of your data:</p>
+      <ul>
+        <li><strong>Export:</strong> Download individual rides as <code>.FIT</code> or <code>.TCX</code>, export workouts as <code>.ZWO</code>, or export a complete JSON backup of your VeloForge data at any time from <strong>Settings</strong>.</li>
+        <li><strong>Local Deletion:</strong> Delete individual workouts, routes, or rides directly inside the app, or clear site data in your browser settings.</li>
+        <li><strong>Cloud Account Deletion:</strong> To permanently delete your VeloForge Firebase account and all cloud-synced records (or any submitted feedback containing your email), submit a request through the in-app <strong>Send Feedback</strong> form (including the email address associated with your account) or contact us via GitHub. Requests are processed within 30 days.</li>
+      </ul>
+
+      <h2>8. Children&rsquo;s Privacy</h2>
+      <p>
+        VeloForge is not directed to children under 13 (or the minimum age required by local law in your jurisdiction),
+        and we do not knowingly collect personal information from children. If you believe a child has provided us with
+        personal data, please contact us so we can delete it.
+      </p>
+
+      <h2>9. Changes to This Policy</h2>
+      <p>
+        We may update this Privacy Policy as new features or integrations are added. When we make changes, we will update
+        the <strong>Effective Date</strong> at the top of this page. Continued use of VeloForge after changes take effect
+        constitutes acceptance of the updated policy.
+      </p>
+
+      <h2>10. Contact</h2>
+      <p>
+        If you have questions about this Privacy Policy, third-party integrations, or your data rights, you can reach us via:
+      </p>
+      <ul>
+        <li><strong>In-App Feedback Form:</strong> Open <a href="./">VeloForge</a> and click <strong>Send Feedback</strong> in the sidebar or Settings.</li>
+        <li><strong>GitHub:</strong> <a href="https://github.com/abcderic73/VeloForge/issues" target="_blank" rel="noopener">https://github.com/abcderic73/VeloForge/issues</a></li>
+      </ul>
+    </main>
+
+    <footer class="legal-footer">
+      VeloForge &bull; <a href="./" style="color:var(--accent);text-decoration:none">Return to App</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var btn = document.getElementById('btn-theme-toggle');
+      var meta = document.querySelector('meta[name="theme-color"]');
+      function syncButton() {
+        var isLight = document.documentElement.dataset.theme === 'light';
+        btn.textContent = isLight ? '🌙 Dark' : '☀️ Light';
+        if (meta) meta.setAttribute('content', isLight ? '#f8fafc' : '#0b0f17');
+      }
+      syncButton();
+      btn.addEventListener('click', function () {
+        var next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem('veloforge_theme', next); } catch (e) {}
+        syncButton();
+      });
+    })();
+  </script>
+</body>
+</html>

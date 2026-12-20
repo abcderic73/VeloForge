@@ -280,6 +280,17 @@ export class SettingsView {
             </a>
           </div>
         </div>
+
+        <!-- Privacy & Legal -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">🔒 Privacy Policy</h3>
+              <div class="card-sub">Learn how VeloForge handles local IndexedDB storage, optional Firebase Cloud Sync, and Strava OAuth tokens.</div>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="privacy.html" target="_blank" rel="noopener">View Privacy Policy ↗</a>
+          </div>
+        </div>
       </div>
     `;
 
