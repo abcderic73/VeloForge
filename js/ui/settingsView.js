@@ -184,6 +184,69 @@ export class SettingsView {
           </div>
         </div>
 
+        <!-- Intervals.icu Integration -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title" style="display:flex;align-items:center;gap:8px">
+                <span class="intervals-mark" aria-hidden="true">ICU</span>
+                Intervals.icu Two-Way Sync
+              </h3>
+              <div class="card-sub">
+                ${this.app.intervals.isConnected
+                  ? `Automatically pulls your next 7 days of planned cycling workouts &amp; uploads completed <code>.FIT</code> rides back.${this.app.intervals.lastSyncedAt ? ` Last synced ${new Date(this.app.intervals.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''}`
+                  : 'Connect your Intervals.icu account (OAuth 2.0 PKCE) to auto-sync your coach’s 7-day workout plan and upload finished rides.'}
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              ${this.app.intervals.isConnected ? `
+                <span class="intervals-connected-pill">
+                  <span class="dot" style="background:#10b981"></span>
+                  Connected as <strong>${esc(this.app.intervals.athleteDisplayName)}</strong>
+                </span>
+                <button class="btn btn-primary btn-sm" id="set-btn-intervals-sync" ${this.app.intervalsSyncing ? 'disabled' : ''}>
+                  ${this.app.intervalsSyncing ? 'Syncing…' : '🔄 Sync Plan'}
+                </button>
+                <button class="btn btn-ghost btn-sm" id="set-btn-intervals-disconnect">Disconnect</button>
+              ` : `
+                <button class="btn btn-intervals" id="set-btn-intervals-connect">
+                  Connect with Intervals.icu
+                </button>
+              `}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="set-intervals-autosync" ${s.intervalsAutoSync !== false ? 'checked' : ''} style="accent-color:#10b981" />
+              Auto-sync upcoming <strong>7 days</strong> of planned cycling workouts when VeloForge opens
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="set-intervals-today" ${s.intervalsShowTodayBanner !== false ? 'checked' : ''} style="accent-color:#10b981" />
+              Show <strong>Today’s Planned Workout</strong> banner on Home &amp; Ride Dashboard
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="set-intervals-autoupload" ${s.intervalsAutoUpload !== false ? 'checked' : ''} style="accent-color:#10b981" />
+              Automatically upload completed rides (<code>.FIT</code>) to Intervals.icu on <strong>Save Ride</strong>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="set-intervals-gps" ${s.intervalsIncludeGps !== false ? 'checked' : ''} style="accent-color:#10b981" />
+              Include Virtual Ride GPS map &amp; elevation when uploading simulated routes
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="set-intervals-ftp" ${s.intervalsSyncFtp ? 'checked' : ''} style="accent-color:#10b981" />
+              Sync VeloForge FTP from Intervals.icu cycling FTP${this.app.intervals.remoteFtp ? ` (<span class="mono">${this.app.intervals.remoteFtp} W</span>)` : ''}
+            </label>
+            ${this.app.intervalsSyncError ? `
+              <div style="font-size:12px;color:var(--danger);margin-top:2px">Last sync error: ${esc(this.app.intervalsSyncError)}</div>
+            ` : ''}
+            <div style="font-size:11px;color:var(--text-2);margin-top:4px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+              <span>Uses direct OAuth 2.0 PKCE from your browser — your Intervals.icu token stays strictly in localStorage.</span>
+              <span style="font-weight:700;color:#10b981">Intervals.icu</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Power & HR Zones Reference -->
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
           <div class="card">
@@ -291,7 +354,7 @@ export class SettingsView {
           <div class="card-header" style="flex-wrap:wrap">
             <div>
               <h3 class="card-title">🔒 Privacy Policy</h3>
-              <div class="card-sub">Learn how VeloForge handles local IndexedDB storage, optional Firebase Cloud Sync, and Strava OAuth tokens.</div>
+              <div class="card-sub">Learn how VeloForge handles local IndexedDB storage, optional Firebase Cloud Sync, Strava, and Intervals.icu OAuth tokens.</div>
             </div>
             <a class="btn btn-ghost btn-sm" href="privacy.html" target="_blank" rel="noopener">View Privacy Policy ↗</a>
           </div>
@@ -325,6 +388,11 @@ export class SettingsView {
         speedSource: this.container.querySelector('#set-speed-source').value,
         stravaAutoUpload: this.container.querySelector('#set-strava-auto').checked,
         stravaIncludeGps: this.container.querySelector('#set-strava-gps').checked,
+        intervalsAutoSync: this.container.querySelector('#set-intervals-autosync').checked,
+        intervalsShowTodayBanner: this.container.querySelector('#set-intervals-today').checked,
+        intervalsAutoUpload: this.container.querySelector('#set-intervals-autoupload').checked,
+        intervalsIncludeGps: this.container.querySelector('#set-intervals-gps').checked,
+        intervalsSyncFtp: this.container.querySelector('#set-intervals-ftp').checked,
         audioCues: this.container.querySelector('#set-audio').checked,
         wakeLock: this.container.querySelector('#set-wakelock').checked,
       };
@@ -364,6 +432,45 @@ export class SettingsView {
         await this.app.updateSettings({ stravaIncludeGps: stravaGpsChk.checked });
       });
     }
+
+    this.container.querySelector('#set-btn-intervals-connect')?.addEventListener('click', async () => {
+      try {
+        await this.app.intervals.beginOAuth();
+      } catch (err) {
+        this.app.toast(err.message, 'error');
+      }
+    });
+
+    this.container.querySelector('#set-btn-intervals-sync')?.addEventListener('click', async () => {
+      await this.app.syncIntervalsPlan({ silent: false }).catch(() => {});
+    });
+
+    this.container.querySelector('#set-btn-intervals-disconnect')?.addEventListener('click', () => {
+      this.app.disconnectIntervals();
+    });
+
+    this.container.querySelector('#set-intervals-autosync')?.addEventListener('change', async (ev) => {
+      await this.app.updateSettings({ intervalsAutoSync: ev.target.checked });
+    });
+
+    this.container.querySelector('#set-intervals-today')?.addEventListener('change', async (ev) => {
+      await this.app.updateSettings({ intervalsShowTodayBanner: ev.target.checked });
+    });
+
+    this.container.querySelector('#set-intervals-autoupload')?.addEventListener('change', async (ev) => {
+      await this.app.updateSettings({ intervalsAutoUpload: ev.target.checked });
+    });
+
+    this.container.querySelector('#set-intervals-gps')?.addEventListener('change', async (ev) => {
+      await this.app.updateSettings({ intervalsIncludeGps: ev.target.checked });
+    });
+
+    this.container.querySelector('#set-intervals-ftp')?.addEventListener('change', async (ev) => {
+      await this.app.updateSettings({ intervalsSyncFtp: ev.target.checked });
+      if (ev.target.checked && this.app.intervals.isConnected) {
+        await this.app.syncIntervalsPlan({ silent: true }).catch(() => {});
+      }
+    });
 
     this.container.querySelector('#set-btn-changelog')?.addEventListener('click', () => {
       this.app.openChangelogModal();

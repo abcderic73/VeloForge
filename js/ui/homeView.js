@@ -2,7 +2,8 @@
 // Home Landing View — Personalized Greeting, Ride Mode Cards & Sensor Strip
 // ============================================================================
 
-import { formatDuration } from '../utils/metrics.js';
+import { formatDuration, formatDurationLong, summarizeWorkoutSegments } from '../utils/metrics.js';
+import { expandWorkoutBlocks } from '../workouts/parser.js';
 
 const SENSOR_ITEMS = [
   { key: 'trainer', label: 'Trainer', title: 'Smart Trainer' },
@@ -51,6 +52,14 @@ export class HomeView {
         ? 'Simulator active'
         : 'None connected';
 
+    // Today's Planned Workout from Intervals.icu (shown when connected & enabled)
+    const todayPlanned = (this.app.intervals.isConnected && this.app.settings.intervalsShowTodayBanner !== false && !ride.active)
+      ? this.app.getTodaysPlannedWorkouts().find((w) => !this.app.isIntervalsWorkoutCompleted(w)) || null
+      : null;
+    const todayStats = todayPlanned
+      ? summarizeWorkoutSegments(expandWorkoutBlocks(todayPlanned.blocks), ftp)
+      : null;
+
     this.container.innerHTML = `
       <div class="home-layout">
         ${ride.active ? `
@@ -86,6 +95,26 @@ export class HomeView {
           </div>
           <p class="home-prompt">What would you like to do today?</p>
         </header>
+
+        ${todayPlanned && todayStats ? `
+          <section class="today-planned-banner" aria-label="Today's planned workout">
+            <div class="today-planned-main">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="intervals-mark intervals-mark-sm" aria-hidden="true">ICU</span>
+                <span class="badge" style="background:rgba(16,185,129,0.18);color:#10b981;font-size:11px">Today’s Planned Workout</span>
+                <span style="font-size:12px;color:var(--text-2)" class="mono">
+                  ${formatDurationLong(todayStats.duration)} • ${todayStats.tss} TSS • IF ${todayStats.ifactor.toFixed(2)}
+                </span>
+              </div>
+              <h3 class="today-planned-title">${esc(todayPlanned.name)}</h3>
+              ${todayPlanned.coachNotes ? `<p class="today-planned-notes">${esc(todayPlanned.coachNotes.slice(0, 160))}${todayPlanned.coachNotes.length > 160 ? '…' : ''}</p>` : ''}
+            </div>
+            <div class="today-planned-actions">
+              <button type="button" class="btn btn-intervals btn-sm" id="home-btn-ride-today">⚡ Ride Today’s Workout</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="home-btn-view-plan">7-Day Plan →</button>
+            </div>
+          </section>
+        ` : ''}
 
         <div class="home-cards-grid">
           <button type="button" class="home-action-card home-card-workouts" data-home-action="workouts">
@@ -184,6 +213,14 @@ export class HomeView {
 
     this.container.querySelector('#home-btn-resume-ride')?.addEventListener('click', () => {
       this.app.navigate('ride');
+    });
+
+    this.container.querySelector('#home-btn-ride-today')?.addEventListener('click', () => {
+      if (todayPlanned) this.app.loadWorkoutAndGoToRide(todayPlanned);
+    });
+
+    this.container.querySelector('#home-btn-view-plan')?.addEventListener('click', () => {
+      this.app.navigate('workouts');
     });
 
     this.container.querySelector('#home-btn-edit-name')?.addEventListener('click', () => {

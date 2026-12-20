@@ -6,12 +6,15 @@ import {
   getPowerZone,
   getHrZone,
   formatDuration,
+  formatDurationLong,
   formatSpeed,
   formatDistance,
   formatElevation,
   speedUnit,
   distUnit,
+  summarizeWorkoutSegments,
 } from '../utils/metrics.js';
+import { expandWorkoutBlocks } from '../workouts/parser.js';
 import {
   drawLiveRollingChart,
   drawWorkoutLiveChart,
@@ -54,6 +57,23 @@ export class RideView {
             <button class="btn btn-success btn-lg" id="rv-btn-start">▶ Start Ride</button>
             <button class="btn btn-ghost hidden" id="rv-btn-pause">⏸ Pause</button>
             <button class="btn btn-danger hidden" id="rv-btn-finish">■ Finish & Save</button>
+          </div>
+        </div>
+
+        <!-- Today's Planned Workout Prompt (Intervals.icu, Free Ride idle state) -->
+        <div class="today-planned-banner hidden" id="rv-planned-banner">
+          <div class="today-planned-main">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="intervals-mark intervals-mark-sm" aria-hidden="true">ICU</span>
+              <span class="badge" style="background:rgba(16,185,129,0.18);color:#10b981;font-size:11px">Today’s Planned Workout</span>
+              <span class="mono" style="font-size:12px;color:var(--text-2)" id="rv-planned-stats"></span>
+            </div>
+            <div class="today-planned-title" id="rv-planned-title"></div>
+            <div class="today-planned-notes hidden" id="rv-planned-notes"></div>
+          </div>
+          <div class="today-planned-actions">
+            <button class="btn btn-intervals btn-sm" id="rv-btn-load-planned">⚡ Load Today’s Workout</button>
+            <button class="btn btn-ghost btn-sm" id="rv-btn-open-plan">7-Day Plan</button>
           </div>
         </div>
 
@@ -343,6 +363,12 @@ export class RideView {
       btnStart: q('rv-btn-start'),
       btnPause: q('rv-btn-pause'),
       btnFinish: q('rv-btn-finish'),
+      plannedBanner: q('rv-planned-banner'),
+      plannedStats: q('rv-planned-stats'),
+      plannedTitle: q('rv-planned-title'),
+      plannedNotes: q('rv-planned-notes'),
+      btnLoadPlanned: q('rv-btn-load-planned'),
+      btnOpenPlan: q('rv-btn-open-plan'),
       intervalBanner: q('rv-interval-banner'),
       segName: q('rv-seg-name'),
       segMsg: q('rv-seg-msg'),
@@ -432,6 +458,11 @@ export class RideView {
     const e = this._els;
     e.btnPickWorkout.addEventListener('click', () => this.app.navigate('workouts'));
     e.btnPickRoute.addEventListener('click', () => this.app.navigate('routes'));
+    e.btnOpenPlan.addEventListener('click', () => this.app.navigate('workouts'));
+    e.btnLoadPlanned.addEventListener('click', () => {
+      const today = this.app.getTodaysPlannedWorkouts().find((w) => !this.app.isIntervalsWorkoutCompleted(w));
+      if (today) this.app.loadWorkoutAndGoToRide(today);
+    });
     e.btnClearMode.addEventListener('click', () => this.app.clearActiveWorkoutOrRoute());
     e.btnStart.addEventListener('click', () => this.app.startOrResumeRide());
     e.btnPause.addEventListener('click', () => this.app.pauseRide());
@@ -507,7 +538,11 @@ export class RideView {
       e.btnClearMode.classList.toggle('hidden', ride.active);
     } else if (hasWorkout) {
       e.title.textContent = workoutEngine.workout.name;
-      e.modeBadge.textContent = isPassive ? 'DUAL-RECORD (READ-ONLY)' : 'WORKOUT';
+      e.modeBadge.textContent = isPassive
+        ? 'DUAL-RECORD (READ-ONLY)'
+        : workoutEngine.workout?.source === 'intervals'
+          ? 'INTERVALS.ICU'
+          : 'WORKOUT';
       e.metaSub.textContent = `Duration ${formatDuration(workoutEngine.totalDuration)} • ${workoutEngine.segments.length} segments`;
       e.btnClearMode.classList.toggle('hidden', ride.active);
     } else {
@@ -533,6 +568,32 @@ export class RideView {
       e.btnStart.classList.add('hidden');
       e.btnPause.classList.remove('hidden');
       e.btnFinish.classList.remove('hidden');
+    }
+
+    // Today's Planned Workout banner (only when idle in Free Ride)
+    const todayPlanned = (!hasWorkout && !hasRoute && !ride.active && this.app.intervals.isConnected && settings.intervalsShowTodayBanner !== false)
+      ? this.app.getTodaysPlannedWorkouts().find((w) => !this.app.isIntervalsWorkoutCompleted(w)) || null
+      : null;
+    if (todayPlanned) {
+      const cacheKey = `${todayPlanned.id}:${ftp}`;
+      if (this._plannedBannerCacheKey !== cacheKey) {
+        this._plannedBannerCacheKey = cacheKey;
+        const stats = summarizeWorkoutSegments(expandWorkoutBlocks(todayPlanned.blocks), ftp);
+        e.plannedTitle.textContent = todayPlanned.name;
+        e.plannedStats.textContent = `${formatDurationLong(stats.duration)} • ${stats.tss} TSS • IF ${stats.ifactor.toFixed(2)}`;
+        if (todayPlanned.coachNotes) {
+          const snippet = todayPlanned.coachNotes.length > 150
+            ? `${todayPlanned.coachNotes.slice(0, 150)}…`
+            : todayPlanned.coachNotes;
+          e.plannedNotes.textContent = snippet;
+          e.plannedNotes.classList.remove('hidden');
+        } else {
+          e.plannedNotes.classList.add('hidden');
+        }
+      }
+      e.plannedBanner.classList.remove('hidden');
+    } else {
+      e.plannedBanner.classList.add('hidden');
     }
 
     // Interval banner

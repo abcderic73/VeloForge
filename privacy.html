@@ -156,7 +156,7 @@
     <main class="legal-card">
       <h1>Privacy Policy</h1>
       <div class="legal-meta">
-        <span><strong>Effective Date:</strong> December 19, 2026</span>
+        <span><strong>Effective Date:</strong> December 20, 2026</span>
         <span><strong>Website:</strong> <a href="https://veloforge.xyz">https://veloforge.xyz</a></span>
       </div>
 
@@ -196,19 +196,29 @@
         Cloud Sync is entirely optional. You may sign out at any time and continue using VeloForge locally in Guest Mode.
       </p>
 
-      <h2>3. Third-Party Integrations (Strava)</h2>
+      <h2>3. Third-Party Integrations (Intervals.icu &amp; Strava)</h2>
       <p>
-        VeloForge offers an optional, user-initiated integration with <strong>Strava</strong> via OAuth 2.0:
+        VeloForge offers optional, user-initiated integrations with third-party training platforms:
       </p>
+
+      <p><strong>Intervals.icu (OAuth 2.0 PKCE)</strong></p>
+      <ul>
+        <li><strong>Planned Workouts &amp; Calendar (<code>CALENDAR:READ</code>):</strong> Fetches your upcoming 7 days of planned cycling workouts, interval targets, and coach notes so you can execute prescribed sessions in ERG mode.</li>
+        <li><strong>Athlete Settings (<code>SETTINGS:READ</code>):</strong> Displays your connected Intervals.icu athlete name and (only if you opt in) syncs your cycling FTP.</li>
+        <li><strong>Completed Activities (<code>ACTIVITY:WRITE</code>):</strong> Uploads completed rides as binary <code>.FIT</code> files when you save a ride (if auto-upload is enabled) or click upload manually in Ride History.</li>
+      </ul>
+
+      <p><strong>Strava (OAuth 2.0)</strong></p>
       <ul>
         <li><strong>Profile (Read):</strong> Displays your connected Strava athlete name/profile in Settings.</li>
         <li><strong>Activities (Write):</strong> Uploads your completed rides as binary <code>.FIT</code> files when you save a ride (if auto-upload is enabled) or click upload manually.</li>
       </ul>
+
       <p><strong>How Integration Tokens Are Handled:</strong></p>
       <ul>
-        <li><strong>Browser-Only Token Storage:</strong> Your Strava OAuth access and refresh tokens are stored privately in your own browser&rsquo;s <code>localStorage</code> and are never saved to a VeloForge cloud database.</li>
-        <li><strong>Stateless OAuth Proxy:</strong> To keep our OAuth client secret secure, token exchange, refresh, and upload requests pass through a stateless Cloudflare Worker proxy. The proxy does not log, store, or retain your tokens or ride data.</li>
-        <li><strong>Revoking Access:</strong> You can disconnect Strava at any time in VeloForge <strong>Settings</strong> (which removes tokens from your browser and triggers Strava deauthorization), or revoke VeloForge directly inside your Strava account settings.</li>
+        <li><strong>Browser-Only Token Storage:</strong> Your Intervals.icu and Strava OAuth tokens (plus a local cache of your 7-day planned workouts for offline access) are stored privately in your own browser&rsquo;s <code>localStorage</code> and are never saved to a VeloForge cloud database.</li>
+        <li><strong>Direct PKCE &amp; Stateless OAuth Proxy:</strong> Intervals.icu uses OAuth 2.0 Public Client + PKCE (S256) directly from your browser with no server-side client secret. Strava token exchange, refresh, and upload requests pass through a stateless Cloudflare Worker proxy that does not log, store, or retain your tokens or ride data.</li>
+        <li><strong>Revoking Access:</strong> You can disconnect Intervals.icu or Strava at any time in VeloForge <strong>Settings</strong> (which clears stored tokens and cached plans from your browser and triggers deauthorization where supported), or revoke VeloForge directly inside your Intervals.icu or Strava account settings.</li>
       </ul>
 
       <h2>4. Feedback &amp; Bug Reports</h2>

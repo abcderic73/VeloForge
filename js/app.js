@@ -20,6 +20,7 @@ import { wakeLock } from './utils/wakelock.js';
 import { downloadFit } from './export/fit.js';
 import { downloadTcx } from './export/tcx.js';
 import { StravaClient } from './integrations/strava.js';
+import { IntervalsClient, formatLocalDateYmd } from './integrations/intervals.js';
 import { CloudSyncClient, friendlyAuthError } from './integrations/firebaseSync.js';
 import {
   getReleases,
@@ -99,6 +100,10 @@ class VeloForgeApp {
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
     this.strava = new StravaClient();
+    this.intervals = new IntervalsClient();
+    this.intervalsPlan = this.intervals.cachedPlan;
+    this.intervalsSyncing = false;
+    this.intervalsSyncError = null;
     this._lastSyncedUid = null;
     this.cloud = new CloudSyncClient({
       onAuthChange: (user) => this._onCloudAuthChange(user),
@@ -176,19 +181,39 @@ class VeloForgeApp {
     this.views.ride.mount();
     this._updateChrome();
 
-    // Complete Strava OAuth login if returning from Strava authorization
-    const stravaCb = await this.strava.handleOAuthCallback();
-    if (stravaCb.handled) {
+    // Complete Intervals.icu or Strava OAuth login if returning from authorization
+    let didTriggerIntervalsSync = false;
+    const intervalsCb = await this.intervals.handleOAuthCallback();
+    if (intervalsCb.handled) {
       this.navigate('settings');
-      if (stravaCb.connected) {
-        this.toast(`Connected to Strava as ${this.strava.athleteDisplayName}! Rides can now auto-upload on Save.`, 'success');
-      } else if (stravaCb.cancelled) {
-        this.toast('Strava authorization cancelled.', 'info');
-      } else if (stravaCb.error) {
-        this.toast(`Strava login failed: ${stravaCb.error}`, 'error');
+      if (intervalsCb.connected) {
+        this.toast(`Connected to Intervals.icu as ${this.intervals.athleteDisplayName}! Syncing your 7-day plan…`, 'success');
+        didTriggerIntervalsSync = true;
+        this.syncIntervalsPlan({ silent: false }).catch(() => {});
+      } else if (intervalsCb.cancelled) {
+        this.toast('Intervals.icu authorization cancelled.', 'info');
+      } else if (intervalsCb.error) {
+        this.toast(`Intervals.icu login failed: ${intervalsCb.error}`, 'error');
       }
     } else {
-      this.navigate('home');
+      const stravaCb = await this.strava.handleOAuthCallback();
+      if (stravaCb.handled) {
+        this.navigate('settings');
+        if (stravaCb.connected) {
+          this.toast(`Connected to Strava as ${this.strava.athleteDisplayName}! Rides can now auto-upload on Save.`, 'success');
+        } else if (stravaCb.cancelled) {
+          this.toast('Strava authorization cancelled.', 'info');
+        } else if (stravaCb.error) {
+          this.toast(`Strava login failed: ${stravaCb.error}`, 'error');
+        }
+      } else {
+        this.navigate('home');
+      }
+    }
+
+    // Background-sync Intervals.icu 7-day planned workouts on app startup
+    if (!didTriggerIntervalsSync && this.intervals.isConnected && this.settings.intervalsAutoSync !== false) {
+      this.syncIntervalsPlan({ silent: true }).catch(() => {});
     }
 
     // Initialize Firebase Auth & Cloud Sync in the background (non-blocking for offline PWA startup)
@@ -589,6 +614,8 @@ class VeloForgeApp {
     if (isSimulated) this.ride.usedSimulator = true;
     const stravaConnected = this.strava.isConnected;
     const stravaAuto = this.settings.stravaAutoUpload !== false;
+    const intervalsConnected = this.intervals.isConnected;
+    const intervalsAuto = this.settings.intervalsAutoUpload !== false;
 
     this.openModal({
       title: 'Finish & Save Ride',
@@ -607,16 +634,24 @@ class VeloForgeApp {
           <div style="display:flex;align-items:flex-start;gap:8px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.35);font-size:12px;color:var(--text-1);line-height:1.45">
             <span style="font-size:15px">🎮</span>
             <div>
-              <strong style="color:var(--text-0)">Simulated Ride — Strava Upload Disabled</strong><br/>
-              Rides recorded with the Virtual Trainer Simulator are saved locally only and cannot be posted to Strava to protect activity metrics and segments.
+              <strong style="color:var(--text-0)">Simulated Ride — Third-Party Uploads Disabled</strong><br/>
+              Rides recorded with the Virtual Trainer Simulator are saved locally only and cannot be posted to Strava or Intervals.icu to protect activity metrics and segments.
             </div>
           </div>
-        ` : stravaConnected ? `
-          <label style="display:flex;align-items:center;gap:8px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(252,76,2,0.09);border:1px solid rgba(252,76,2,0.3);font-size:13px;font-weight:600;cursor:pointer">
-            <input type="checkbox" id="modal-strava-upload" ${stravaAuto ? 'checked' : ''} style="accent-color:#FC4C02" />
-            <span>Upload to Strava (${this.strava.athleteDisplayName.replace(/</g, '&lt;')})</span>
-          </label>
-        ` : ''}
+        ` : `
+          ${stravaConnected ? `
+            <label style="display:flex;align-items:center;gap:8px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(252,76,2,0.09);border:1px solid rgba(252,76,2,0.3);font-size:13px;font-weight:600;cursor:pointer">
+              <input type="checkbox" id="modal-strava-upload" ${stravaAuto ? 'checked' : ''} style="accent-color:#FC4C02" />
+              <span>Upload to Strava (${this.strava.athleteDisplayName.replace(/</g, '&lt;')})</span>
+            </label>
+          ` : ''}
+          ${intervalsConnected ? `
+            <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(16,185,129,0.09);border:1px solid rgba(16,185,129,0.32);font-size:13px;font-weight:600;cursor:pointer">
+              <input type="checkbox" id="modal-intervals-upload" ${intervalsAuto ? 'checked' : ''} style="accent-color:#10b981" />
+              <span>Upload to Intervals.icu (${this.intervals.athleteDisplayName.replace(/</g, '&lt;')})</span>
+            </label>
+          ` : ''}
+        `}
         <p style="font-size:12px;color:var(--text-2);margin-top:12px">
           Saving stores this ride in your local Ride History where you can review zones and export <code>.fit</code> or <code>.tcx</code> files.
         </p>
@@ -645,7 +680,8 @@ class VeloForgeApp {
           onClick: async () => {
             const title = document.getElementById('modal-ride-title')?.value?.trim() || defaultTitle;
             const uploadToStrava = !isSimulated && Boolean(document.getElementById('modal-strava-upload')?.checked);
-            await this._saveCurrentRide(title, { uploadToStrava });
+            const uploadToIntervals = !isSimulated && Boolean(document.getElementById('modal-intervals-upload')?.checked);
+            await this._saveCurrentRide(title, { uploadToStrava, uploadToIntervals });
             this.closeModal();
           },
         },
@@ -653,8 +689,9 @@ class VeloForgeApp {
     });
   }
 
-  async _saveCurrentRide(title, { uploadToStrava = false } = {}) {
+  async _saveCurrentRide(title, { uploadToStrava = false, uploadToIntervals = false } = {}) {
     const r = this.ride;
+    const activeWorkout = this.workoutEngine.workout;
     const saved = {
       id: `ride-${Date.now()}`,
       title,
@@ -672,7 +709,8 @@ class VeloForgeApp {
       avgCadence: Math.round(r.avgCadence),
       avgSpeedKmh: Number(r.avgSpeedKmh.toFixed(1)),
       ftpUsed: this.settings.ftp,
-      workoutId: this.workoutEngine.workout?.id || null,
+      workoutId: activeWorkout?.id || null,
+      intervalsEventId: activeWorkout?.source === 'intervals' ? (activeWorkout.externalId || null) : null,
       routeId: this.routeEngine.route?.id || null,
       elevationGainM: Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : r.elevationGainM),
       simulated: Boolean(r.usedSimulator),
@@ -689,13 +727,24 @@ class VeloForgeApp {
     this.views.history.selectedRideId = saved.id;
     this.navigate('history');
 
-    if (uploadToStrava && !saved.simulated && this.strava.isConnected) {
-      this.toast(`Saved "${saved.title}" — uploading to Strava…`, 'info');
-      this.uploadRideToStrava(saved.id, {
-        includeGps: this.settings.stravaIncludeGps !== false,
-      }).catch(() => {});
+    const doStrava = uploadToStrava && !saved.simulated && this.strava.isConnected;
+    const doIntervals = uploadToIntervals && !saved.simulated && this.intervals.isConnected;
+
+    if (doStrava || doIntervals) {
+      const targets = [doStrava ? 'Strava' : null, doIntervals ? 'Intervals.icu' : null].filter(Boolean).join(' & ');
+      this.toast(`Saved "${saved.title}" — uploading to ${targets}…`, 'info');
+      if (doStrava) {
+        this.uploadRideToStrava(saved.id, {
+          includeGps: this.settings.stravaIncludeGps !== false,
+        }).catch(() => {});
+      }
+      if (doIntervals) {
+        this.uploadRideToIntervals(saved.id, {
+          includeGps: this.settings.intervalsIncludeGps !== false,
+        }).catch(() => {});
+      }
     } else if (saved.simulated) {
-      this.toast(`Saved simulated ride "${saved.title}" locally (Strava upload disabled).`, 'info');
+      this.toast(`Saved simulated ride "${saved.title}" locally (third-party uploads disabled).`, 'info');
     } else {
       this.toast(`Saved "${saved.title}"! Ready for .FIT or .TCX export.`, 'success');
     }
@@ -743,10 +792,146 @@ class VeloForgeApp {
     this.toast('Disconnected from Strava.', 'info');
   }
 
+  // ---- Intervals.icu Two-Way Sync (7-Day Planned Workouts + .FIT Upload) ----
+  getIntervalsPlannedWorkouts() {
+    return Array.isArray(this.intervalsPlan?.workouts) ? this.intervalsPlan.workouts : [];
+  }
+
+  isIntervalsWorkoutCompleted(workout) {
+    if (!workout) return false;
+    if (workout.pairedActivityId) return true;
+    return (this.rides || []).some((r) => {
+      if (r.intervalsEventId && workout.externalId && String(r.intervalsEventId) === String(workout.externalId)) {
+        return true;
+      }
+      if (r.workoutId === workout.id && workout.scheduledDate) {
+        return formatLocalDateYmd(new Date(r.startedAt)) === workout.scheduledDate;
+      }
+      return false;
+    });
+  }
+
+  getTodaysPlannedWorkouts() {
+    const todayYmd = formatLocalDateYmd(new Date());
+    return this.getIntervalsPlannedWorkouts()
+      .filter((w) => w.scheduledDate === todayYmd)
+      .sort((a, b) => Number(this.isIntervalsWorkoutCompleted(a)) - Number(this.isIntervalsWorkoutCompleted(b)));
+  }
+
+  async syncIntervalsPlan({ silent = false } = {}) {
+    if (!this.intervals.isConnected) return null;
+    if (this.intervalsSyncing) return this.intervalsPlan;
+
+    this.intervalsSyncing = true;
+    this.intervalsSyncError = null;
+    if (this.currentView === 'workouts') this.views.workouts.render();
+    if (this.currentView === 'settings') this.views.settings.render();
+
+    try {
+      const plan = await this.intervals.syncPlannedWorkouts({
+        days: 7,
+        fallbackFtp: this.settings.ftp || 250,
+      });
+      this.intervalsPlan = plan;
+
+      // Optional FTP sync if athlete opted in
+      if (this.settings.intervalsSyncFtp && plan.athleteFtp && plan.athleteFtp !== this.settings.ftp) {
+        this.settings = { ...this.settings, ftp: plan.athleteFtp, updatedAt: Date.now() };
+        await db.saveSettings(this.settings);
+        if (this.cloud.isSignedIn) {
+          this.cloud.pushSettings(this.settings).catch(() => {});
+        }
+        this._updateChrome();
+        this.toast(`Synced cycling FTP (${plan.athleteFtp} W) from Intervals.icu.`, 'info');
+      }
+
+      if (!silent) {
+        const count = plan.workouts.length;
+        this.toast(
+          count > 0
+            ? `Synced ${count} planned cycling workout${count === 1 ? '' : 's'} from Intervals.icu!`
+            : 'Connected to Intervals.icu — no cycling workouts scheduled in the next 7 days.',
+          'success'
+        );
+      }
+
+      return plan;
+    } catch (err) {
+      this.intervalsSyncError = err?.message || 'Intervals.icu sync failed.';
+      if (!silent) {
+        this.toast(`Intervals.icu sync failed: ${this.intervalsSyncError}`, 'error');
+      } else {
+        console.warn('[Intervals.icu] Background sync failed:', this.intervalsSyncError);
+      }
+      throw err;
+    } finally {
+      this.intervalsSyncing = false;
+      if (this.currentView === 'home') this.views.home.render();
+      if (this.currentView === 'workouts') this.views.workouts.render();
+      if (this.currentView === 'ride') this.views.ride.render();
+      if (this.currentView === 'settings') this.views.settings.render();
+    }
+  }
+
+  async uploadRideToIntervals(rideId, { includeGps = true, onStatus = () => {} } = {}) {
+    const ride = this.rides.find((r) => r.id === rideId);
+    if (!ride) throw new Error('Ride not found.');
+    if (ride.simulated) {
+      const msg = 'Simulated rides cannot be uploaded to Intervals.icu.';
+      this.toast(msg, 'error');
+      throw new Error(msg);
+    }
+    try {
+      const result = await this.intervals.uploadRide(ride, { includeGps, onStatus });
+      const updated = {
+        ...ride,
+        intervalsActivityId: result.activityId || null,
+        intervalsActivityUrl: result.activityUrl || 'https://intervals.icu/',
+        intervalsUploadedAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      await db.saveRide(updated);
+      this.rides = await db.getRides();
+      if (this.cloud.isSignedIn) {
+        this.cloud.pushRide(updated).catch((err) => console.warn('[CloudSync] Ride update push failed:', err));
+      }
+      if (this.currentView === 'history') this.views.history.render();
+      this.toast(
+        result.duplicate
+          ? `"${ride.title}" is already on Intervals.icu!`
+          : `Uploaded "${ride.title}" to Intervals.icu!`,
+        'success'
+      );
+      // Silently refresh planned workout completion state
+      if (this.intervals.isConnected) {
+        this.syncIntervalsPlan({ silent: true }).catch(() => {});
+      }
+      return result;
+    } catch (err) {
+      this.toast(`Intervals.icu upload failed: ${err.message}`, 'error');
+      throw err;
+    }
+  }
+
+  disconnectIntervals() {
+    this.intervals.disconnect();
+    this.intervalsPlan = null;
+    this.intervalsSyncError = null;
+    this.toast('Disconnected from Intervals.icu.', 'info');
+    if (this.currentView === 'home') this.views.home.render();
+    if (this.currentView === 'workouts') this.views.workouts.render();
+    if (this.currentView === 'ride') this.views.ride.render();
+    if (this.currentView === 'settings') this.views.settings.render();
+  }
+
   _resetRideState() {
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
     this.strava = new StravaClient();
+    this.intervals = new IntervalsClient();
+    this.intervalsPlan = this.intervals.cachedPlan;
+    this.intervalsSyncing = false;
+    this.intervalsSyncError = null;
     this._lastSyncedUid = null;
     this.cloud = new CloudSyncClient({
       onAuthChange: (user) => this._onCloudAuthChange(user),
@@ -916,6 +1101,8 @@ class VeloForgeApp {
     if (cloudName) return cloudName.split(/\s+/)[0];
     const stravaFirst = (this.strava.athlete?.firstname || '').trim();
     if (stravaFirst) return stravaFirst;
+    const icuName = (this.intervals.athlete?.name || '').trim();
+    if (icuName) return icuName.split(/\s+/)[0];
     return '';
   }
 

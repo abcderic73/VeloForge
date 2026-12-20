@@ -72,12 +72,24 @@ export const DEFAULT_SETTINGS = {
   speedSource: 'virtual',     // 'virtual' (power-based physics) | 'sensor' (raw trainer/wheel speed)
   stravaAutoUpload: true,     // Automatically upload saved rides to Strava when connected
   stravaIncludeGps: true,     // Export GPX route rides to Strava as Virtual Rides with map
+  intervalsAutoSync: true,    // Auto-sync upcoming 7-day planned cycling workouts from Intervals.icu
+  intervalsAutoUpload: true,  // Automatically upload saved rides (.FIT) back to Intervals.icu
+  intervalsIncludeGps: true,  // Include Virtual Ride GPS map & elevation on Intervals.icu upload
+  intervalsSyncFtp: false,    // Opt-in sync of VeloForge FTP with Intervals.icu cycling FTP
+  intervalsShowTodayBanner: true, // Show Today's Planned Workout banner on Home & Ride Dashboard
 };
 
 export const STRAVA_CONFIG = {
   clientId: '200579',
   workerUrl: 'https://veloforge-strava-auth.ericbuyscoffee.workers.dev',
   scope: 'read,activity:write',
+};
+
+export const INTERVALS_CONFIG = {
+  clientId: '2629',
+  baseUrl: 'https://intervals.icu',
+  scope: 'CALENDAR:READ,ACTIVITY:WRITE,SETTINGS:READ',
+  syncDays: 7,
 };
 
 export const FIREBASE_CONFIG = {

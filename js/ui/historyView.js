@@ -64,6 +64,7 @@ export class HistoryView {
                 ${r.elevationGainM > 0 ? `<span>⛰️ +${formatElevation(r.elevationGainM, units)}</span>` : ''}
                 ${r.simulated ? `<span style="color:#c084fc;font-weight:700">🎮 Simulated</span>` : ''}
                 ${r.stravaActivityUrl ? `<span style="color:#FC4C02;font-weight:700">Strava ✓</span>` : ''}
+                ${r.intervalsActivityUrl ? `<span style="color:#10b981;font-weight:700">Intervals ✓</span>` : ''}
               </div>
             </div>
           `).join('')}
@@ -88,17 +89,26 @@ export class HistoryView {
                   </label>
                 ` : ''}
                 ${selected.simulated ? `
-                  <span class="badge" style="padding:6px 10px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.32);color:#c084fc;font-size:12px" title="Rides recorded using the Virtual Trainer Simulator cannot be posted to Strava to protect metrics and segments.">
-                    🚫 Strava Disabled (Simulated)
+                  <span class="badge" style="padding:6px 10px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.32);color:#c084fc;font-size:12px" title="Rides recorded using the Virtual Trainer Simulator cannot be posted to Strava or Intervals.icu to protect metrics and segments.">
+                    🚫 Uploads Disabled (Simulated)
                   </span>
-                ` : selected.stravaActivityUrl ? `
-                  <a class="strava-synced-badge" href="${esc(selected.stravaActivityUrl)}" target="_blank" rel="noopener">
-                    View on Strava ↗
-                  </a>
-                ` : this.app.strava.isConnected ? `
-                  <button class="btn btn-strava btn-sm" id="hv-btn-strava">⬆ Upload to Strava</button>
                 ` : `
-                  <button class="btn btn-ghost btn-sm" id="hv-btn-strava-setup" title="Connect Strava in Settings for 1-click uploads">Connect Strava</button>
+                  ${selected.stravaActivityUrl ? `
+                    <a class="strava-synced-badge" href="${esc(selected.stravaActivityUrl)}" target="_blank" rel="noopener">
+                      View on Strava ↗
+                    </a>
+                  ` : this.app.strava.isConnected ? `
+                    <button class="btn btn-strava btn-sm" id="hv-btn-strava">⬆ Upload to Strava</button>
+                  ` : `
+                    <button class="btn btn-ghost btn-sm" id="hv-btn-strava-setup" title="Connect Strava in Settings for 1-click uploads">Connect Strava</button>
+                  `}
+                  ${selected.intervalsActivityUrl ? `
+                    <a class="intervals-synced-badge" href="${esc(selected.intervalsActivityUrl)}" target="_blank" rel="noopener">
+                      View on Intervals.icu ↗
+                    </a>
+                  ` : this.app.intervals.isConnected ? `
+                    <button class="btn btn-intervals btn-sm" id="hv-btn-intervals">⬆ Upload to Intervals.icu</button>
+                  ` : ''}
                 `}
                 <button class="btn btn-primary btn-sm" id="hv-btn-fit">⬇ Export .FIT</button>
                 <button class="btn btn-ghost btn-sm" id="hv-btn-tcx">⬇ Export .TCX</button>
@@ -210,6 +220,24 @@ export class HistoryView {
     const stravaSetupBtn = this.container.querySelector('#hv-btn-strava-setup');
     if (stravaSetupBtn) {
       stravaSetupBtn.addEventListener('click', () => this.app.navigate('settings'));
+    }
+
+    const intervalsBtn = this.container.querySelector('#hv-btn-intervals');
+    if (intervalsBtn) {
+      intervalsBtn.addEventListener('click', async () => {
+        const includeGps = hasGps ? this.includeGpsOnExport : false;
+        intervalsBtn.disabled = true;
+        intervalsBtn.textContent = 'Uploading…';
+        try {
+          await this.app.uploadRideToIntervals(selected.id, {
+            includeGps,
+            onStatus: (msg) => { intervalsBtn.textContent = msg; },
+          });
+        } catch {
+          intervalsBtn.disabled = false;
+          intervalsBtn.textContent = '⬆ Upload to Intervals.icu';
+        }
+      });
     }
 
     this.container.querySelector('#hv-btn-fit').addEventListener('click', () => {

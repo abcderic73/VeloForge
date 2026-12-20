@@ -5,6 +5,7 @@
 import { expandWorkoutBlocks, parseWorkoutFile, serializeToZWO } from '../workouts/parser.js';
 import { summarizeWorkoutSegments, formatDurationLong } from '../utils/metrics.js';
 import { drawWorkoutThumb } from '../charts/canvasCharts.js';
+import { formatLocalDateYmd } from '../integrations/intervals.js';
 
 const DURATION_BUCKETS = [
   { id: 'all',  label: 'All Lengths', match: () => true },
@@ -46,6 +47,7 @@ export class WorkoutsView {
     this.activeDuration = 'all';
     this.sortBy = 'default';
     this.searchQuery = '';
+    this.selectedPlanDate = null;
   }
 
   render() {
@@ -95,7 +97,36 @@ export class WorkoutsView {
 
     const isFiltered = this.activeCategory !== 'All' || this.activeDuration !== 'all' || Boolean(q) || this.sortBy !== 'default';
 
+    // Build 7-day Intervals.icu Coach Training Plan section (Today + next 6 days)
+    const intervalsConnected = this.app.intervals.isConnected;
+    const planDays = intervalsConnected ? this._buildPlanDays(ftp) : [];
+    const todayYmd = formatLocalDateYmd(new Date());
+    if (intervalsConnected) {
+      if (!this.selectedPlanDate || !planDays.some((d) => d.ymd === this.selectedPlanDate)) {
+        const firstWithWorkout = planDays.find((d) => d.workouts.length > 0);
+        this.selectedPlanDate = planDays[0]?.workouts.length > 0
+          ? todayYmd
+          : (firstWithWorkout?.ymd || todayYmd);
+      }
+    }
+    const activePlanDay = planDays.find((d) => d.ymd === this.selectedPlanDate) || planDays[0] || null;
+    const planHtml = intervalsConnected
+      ? this._renderIntervalsPlanHtml(planDays, activePlanDay, ftp)
+      : `
+        <div class="intervals-promo-strip">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <span class="intervals-mark intervals-mark-sm" aria-hidden="true">ICU</span>
+            <span style="font-size:12px;color:var(--text-1)">
+              Have a coach or training plan on <strong>Intervals.icu</strong>? Auto-sync your next 7 days of planned cycling workouts &amp; upload rides back.
+            </span>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="wv-btn-intervals-setup" style="flex-shrink:0">Connect in Settings →</button>
+        </div>
+      `;
+
     this.container.innerHTML = `
+      ${planHtml}
+
       <div class="dropzone" id="wv-dropzone">
         <strong>Import Workout File</strong> — Drag & drop a <code>.zwo</code> (Zwift), <code>.mrc</code>, or <code>.erg</code> file here, or click to browse.
         <input type="file" id="wv-file-input" accept=".zwo,.mrc,.erg,.xml,.txt" class="hidden" multiple />
@@ -173,8 +204,16 @@ export class WorkoutsView {
       </div>
     `;
 
-    // Draw thumbnails
+    // Draw thumbnails (library + selected Intervals.icu planned workouts)
     requestAnimationFrame(() => {
+      if (activePlanDay) {
+        for (const item of activePlanDay.workouts) {
+          const canvas = this.container.querySelector(`canvas[data-plan-thumb="${CSS.escape(item.workout.id)}"]`);
+          if (canvas) {
+            drawWorkoutThumb(canvas, item.segs, ftp, { showFtpLabel: true });
+          }
+        }
+      }
       for (const { workout: w, segs } of sorted) {
         const canvas = this.container.querySelector(`canvas[data-thumb="${CSS.escape(w.id)}"]`);
         if (canvas) {
@@ -183,10 +222,185 @@ export class WorkoutsView {
       }
     });
 
-    this._bindEvents();
+    this._bindEvents(activePlanDay);
   }
 
-  _bindEvents() {
+  _buildPlanDays(ftp) {
+    const today = new Date();
+    const planned = this.app.getIntervalsPlannedWorkouts();
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+      const ymd = formatLocalDateYmd(d);
+      const dayWorkouts = planned
+        .filter((w) => w.scheduledDate === ymd)
+        .map((w) => {
+          const segs = expandWorkoutBlocks(w.blocks);
+          const stats = summarizeWorkoutSegments(segs, ftp);
+          const completed = this.app.isIntervalsWorkoutCompleted(w);
+          return { workout: w, segs, stats, completed };
+        });
+      days.push({
+        ymd,
+        isToday: i === 0,
+        dayShort: d.toLocaleDateString(undefined, { weekday: 'short' }),
+        dateNum: d.getDate(),
+        dateLong: d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+        workouts: dayWorkouts,
+      });
+    }
+    return days;
+  }
+
+  _renderIntervalsPlanHtml(planDays, activeDay, ftp) {
+    const lastSync = this.app.intervals.lastSyncedAt
+      ? `Synced ${new Date(this.app.intervals.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : 'Not synced yet';
+    const syncing = this.app.intervalsSyncing;
+    const totalCount = planDays.reduce((sum, d) => sum + d.workouts.length, 0);
+
+    return `
+      <section class="card intervals-plan-panel" aria-label="Intervals.icu 7-day planned workouts">
+        <div class="card-header" style="flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <h3 class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="intervals-mark intervals-mark-sm" aria-hidden="true">ICU</span>
+              <span>Coach Training Plan</span>
+              <span class="badge" style="background:rgba(16,185,129,0.16);color:#10b981;font-size:11px">Next 7 Days • ${totalCount} ${totalCount === 1 ? 'workout' : 'workouts'}</span>
+            </h3>
+            <div class="card-sub">
+              Intervals.icu (${escapeHtml(this.app.intervals.athleteDisplayName)}) • ${escapeHtml(lastSync)}
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-ghost btn-sm" id="wv-btn-plan-sync" ${syncing ? 'disabled' : ''}>
+              ${syncing ? 'Syncing…' : '🔄 Sync Plan'}
+            </button>
+            <button class="btn btn-ghost btn-sm" id="wv-btn-plan-settings" title="Intervals.icu settings">⚙️</button>
+          </div>
+        </div>
+
+        <div class="plan-week-strip">
+          ${planDays.map((d) => {
+            const selected = activeDay && d.ymd === activeDay.ymd;
+            const first = d.workouts[0] || null;
+            const allDone = d.workouts.length > 0 && d.workouts.every((x) => x.completed);
+            return `
+              <button type="button" class="plan-day-tile ${selected ? 'selected' : ''} ${d.isToday ? 'today' : ''} ${d.workouts.length === 0 ? 'rest' : ''}" data-plan-date="${d.ymd}">
+                <div class="plan-day-head">
+                  <span class="plan-day-lbl">${escapeHtml(d.dayShort)} ${d.dateNum}</span>
+                  ${d.isToday ? `<span class="plan-today-pill">Today</span>` : ''}
+                  ${allDone ? `<span title="Completed" style="color:#22c55e;font-weight:800">✓</span>` : ''}
+                </div>
+                ${first ? `
+                  <div class="plan-day-title">${escapeHtml(first.workout.name)}</div>
+                  <div class="plan-day-meta mono">
+                    ${formatDurationLong(first.stats.duration)} • ${first.stats.tss} TSS${d.workouts.length > 1 ? ` (+${d.workouts.length - 1})` : ''}
+                  </div>
+                ` : `
+                  <div class="plan-day-rest">Rest / Open</div>
+                `}
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        ${activeDay ? `
+          <div class="plan-day-detail">
+            ${activeDay.workouts.length === 0 ? `
+              <div class="plan-rest-detail">
+                <strong>${escapeHtml(activeDay.dateLong)}</strong> — No cycling workout scheduled on Intervals.icu. Take a rest day or pick a session from the library below.
+              </div>
+            ` : activeDay.workouts.map(({ workout: w, stats, completed }) => `
+              <div class="plan-workout-detail" data-plan-workout-id="${escapeHtml(w.id)}">
+                <div class="plan-workout-head">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <span class="badge" style="font-size:11px">${escapeHtml(activeDay.isToday ? `Today • ${activeDay.dateLong}` : activeDay.dateLong)}</span>
+                      ${completed ? `<span class="badge" style="background:rgba(34,197,94,0.16);color:#22c55e;font-size:11px">✓ Completed</span>` : ''}
+                      ${!w.hasStructuredSteps ? `<span class="badge" style="background:rgba(245,158,11,0.16);color:#f59e0b;font-size:11px">Unstructured / Free Ride</span>` : ''}
+                    </div>
+                    <h4 class="plan-workout-title">${escapeHtml(w.name)}</h4>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                    <button class="btn btn-primary btn-sm" data-plan-action="load" data-plan-id="${escapeHtml(w.id)}">⚡ Ride This</button>
+                    <button class="btn btn-ghost btn-sm" data-plan-action="save-copy" data-plan-id="${escapeHtml(w.id)}" title="Save permanent copy in My Workouts">💾 Save Copy</button>
+                    <button class="btn btn-ghost btn-sm" data-plan-action="edit" data-plan-id="${escapeHtml(w.id)}" title="Open in Workout Builder">✏️ Edit</button>
+                  </div>
+                </div>
+
+                ${w.coachNotes ? `
+                  <div class="plan-coach-notes">
+                    <strong>Coach Notes:</strong> ${escapeHtml(w.coachNotes)}
+                  </div>
+                ` : ''}
+
+                <div class="workout-thumb" style="height:96px">
+                  <canvas data-plan-thumb="${escapeHtml(w.id)}"></canvas>
+                </div>
+
+                <div class="workout-stats-row">
+                  <span>Duration <strong>${formatDurationLong(stats.duration)}</strong></span>
+                  <span>TSS <strong>${stats.tss}</strong></span>
+                  <span>IF <strong>${stats.ifactor.toFixed(2)}</strong></span>
+                  <span>NP <strong>${stats.np}W</strong></span>
+                  <span>${stats.kj} kJ</span>
+                  <span style="margin-left:auto;color:var(--text-2)">Scaled to ${ftp}W FTP</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
+  _bindEvents(activePlanDay = null) {
+    this.container.querySelector('#wv-btn-intervals-setup')?.addEventListener('click', () => {
+      this.app.navigate('settings');
+    });
+
+    this.container.querySelector('#wv-btn-plan-settings')?.addEventListener('click', () => {
+      this.app.navigate('settings');
+    });
+
+    this.container.querySelector('#wv-btn-plan-sync')?.addEventListener('click', async () => {
+      await this.app.syncIntervalsPlan({ silent: false }).catch(() => {});
+    });
+
+    this.container.querySelectorAll('[data-plan-date]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedPlanDate = btn.dataset.planDate;
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('[data-plan-action]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.planId;
+        const action = btn.dataset.planAction;
+        const match = (activePlanDay?.workouts || []).find((x) => x.workout.id === id);
+        if (!match) return;
+        const workout = match.workout;
+
+        if (action === 'load') {
+          this.app.loadWorkoutAndGoToRide(workout);
+        } else if (action === 'edit') {
+          this.app.openWorkoutInBuilder(workout);
+        } else if (action === 'save-copy') {
+          const copy = {
+            ...workout,
+            id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            category: 'Custom',
+            author: 'Intervals.icu',
+            builtin: false,
+          };
+          await this.app.saveCustomWorkout(copy);
+          this.app.toast(`Saved "${workout.name}" to your Workout Library!`, 'success');
+          this.render();
+        }
+      });
+    });
     const dz = this.container.querySelector('#wv-dropzone');
     const fi = this.container.querySelector('#wv-file-input');
 
