@@ -216,7 +216,22 @@ export class CloudSyncClient {
 
   async signInWithGoogle() {
     await this._ensureReady();
-    const { GoogleAuthProvider, signInWithPopup, signInWithRedirect } = this._sdk.authMod;
+    const { GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential } = this._sdk.authMod;
+
+    // Inside VeloForge Desktop (Electron), complete Google OAuth in the real system browser
+    // and exchange the returned Google OAuth credential with Firebase Auth.
+    if (window.veloforgeDesktop?.signInWithGoogle) {
+      const tokens = await window.veloforgeDesktop.signInWithGoogle();
+      if (!tokens?.idToken && !tokens?.accessToken) {
+        throw new Error('Google sign-in did not return a valid token.');
+      }
+      const credential = GoogleAuthProvider.credential(
+        tokens.idToken || null,
+        tokens.accessToken || null
+      );
+      return signInWithCredential(this._auth, credential);
+    }
+
     const provider = new GoogleAuthProvider();
     try {
       return await signInWithPopup(this._auth, provider);

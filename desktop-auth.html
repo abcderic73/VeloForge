@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>Sign In to VeloForge Desktop</title>
+  <link rel="icon" type="image/png" href="veloforge-logo.png" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #090d14;
+      color: #f8fafc;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      padding: 28px;
+      border-radius: 16px;
+      background: #0f1623;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+      text-align: center;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: grid;
+      place-items: center;
+      color: #38bdf8;
+    }
+    .brand-text {
+      text-align: left;
+    }
+    .brand-name {
+      font-weight: 800;
+      font-size: 18px;
+      line-height: 1.1;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: #8a9bb5;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 13.5px;
+      color: #cbd5e1;
+      line-height: 1.55;
+    }
+    .btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 11px 16px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .btn-google {
+      background: #ffffff;
+      color: #0f172a;
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+    .btn-google:hover:not(:disabled) {
+      background: #f1f5f9;
+    }
+    .btn-ghost {
+      margin-top: 10px;
+      background: transparent;
+      color: #94a3b8;
+      border-color: rgba(148, 163, 184, 0.2);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      color: #f8fafc;
+      border-color: rgba(148, 163, 184, 0.4);
+    }
+    .status {
+      margin-top: 16px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      display: none;
+    }
+    .status.show { display: block; }
+    .status.info {
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #bae6fd;
+    }
+    .status.success {
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.38);
+      color: #bbf7d0;
+    }
+    .status.error {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.38);
+      color: #fecaca;
+    }
+    .note {
+      margin-top: 16px;
+      font-size: 11.5px;
+      color: #8a9bb5;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+          <path d="M4 22L11 9L17 18L22 11L28 22" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="22" cy="11" r="2.5" fill="#22c55e"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">VeloForge</div>
+        <div class="brand-sub">Desktop Sign-In</div>
+      </div>
+    </div>
+
+    <h1 id="heading">Sign in with Google</h1>
+    <p id="subtext">
+      Complete Google sign-in securely in your browser. Once finished, you’ll be returned automatically to VeloForge Desktop.
+    </p>
+
+    <button type="button" class="btn btn-google" id="btn-google">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.45c-.28 1.49-1.12 2.75-2.38 3.6v2.99h3.85c2.25-2.07 3.58-5.12 3.58-8.78z"/>
+        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.85-2.99c-1.07.72-2.44 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.27v3.08C3.24 21.29 7.3 24 12 24z"/>
+        <path fill="#FBBC05" d="M5.25 14.28A7.22 7.22 0 0 1 4.87 12c0-.79.14-1.56.38-2.28V6.64H1.27A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.27 5.36l3.98-3.08z"/>
+        <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.3 0 3.24 2.71 1.27 6.64l3.98 3.08C6.2 6.87 8.86 4.75 12 4.75z"/>
+      </svg>
+      <span id="btn-google-label">Continue with Google</span>
+    </button>
+
+    <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+
+    <div class="note">
+      This sign-in connects only to the local VeloForge Desktop app running on this computer (<code>127.0.0.1</code>).
+    </div>
+  </main>
+
+  <script type="module">
+    import { FIREBASE_CONFIG } from './js/config.js';
+
+    const FB_VER = '10.14.1';
+    const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VER}`;
+
+    const params = new URLSearchParams(window.location.search);
+    const port = Number(params.get('port'));
+    const state = String(params.get('state') || '');
+
+    const btnGoogle = document.getElementById('btn-google');
+    const btnGoogleLabel = document.getElementById('btn-google-label');
+    const btnCancel = document.getElementById('btn-cancel');
+    const statusEl = document.getElementById('status');
+    const headingEl = document.getElementById('heading');
+    const subtextEl = document.getElementById('subtext');
+
+    function setStatus(type, msg) {
+      statusEl.className = `status show ${type}`;
+      statusEl.textContent = msg;
+    }
+
+    const validParams =
+      Number.isInteger(port) &&
+      port >= 1024 &&
+      port <= 65535 &&
+      /^[a-f0-9]{16,128}$/i.test(state);
+
+    if (!validParams) {
+      btnGoogle.disabled = true;
+      btnCancel.style.display = 'none';
+      setStatus('error', 'Missing or invalid desktop sign-in parameters. Please start Google Sign-In from VeloForge Desktop.');
+    }
+
+    const callbackUrl = validParams ? `http://127.0.0.1:${port}/callback` : '';
+
+    function submitFallbackForm(fields) {
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = callbackUrl;
+      form.style.display = 'none';
+      for (const [k, v] of Object.entries(fields)) {
+        if (v == null) continue;
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = k;
+        input.value = String(v);
+        form.appendChild(input);
+      }
+      document.body.appendChild(form);
+      form.submit();
+    }
+
+    async function sendToDesktop(payload) {
+      try {
+        const res = await fetch(callbackUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          throw new Error(`Desktop listener returned HTTP ${res.status}`);
+        }
+        return true;
+      } catch {
+        // Fallback for browsers/extensions that restrict localhost fetch from HTTPS
+        submitFallbackForm(payload);
+        return false;
+      }
+    }
+
+    let fbReady = null;
+    async function loadFirebase() {
+      if (fbReady) return fbReady;
+      fbReady = (async () => {
+        const [appMod, authMod] = await Promise.all([
+          import(`${FB_BASE}/firebase-app.js`),
+          import(`${FB_BASE}/firebase-auth.js`),
+        ]);
+        const app = appMod.getApps().length
+          ? appMod.getApps()[0]
+          : appMod.initializeApp(FIREBASE_CONFIG);
+        const auth = authMod.getAuth(app);
+        // Keep browser's own VeloForge session completely untouched
+        await authMod.setPersistence(auth, authMod.inMemoryPersistence);
+        return { auth, authMod };
+      })();
+      return fbReady;
+    }
+
+    // Preload Firebase SDK immediately so clicking the button opens the popup with zero delay
+    if (validParams) {
+      loadFirebase().catch(() => {});
+    }
+
+    btnGoogle.addEventListener('click', async () => {
+      if (!validParams) return;
+      btnGoogle.disabled = true;
+      btnCancel.disabled = true;
+      btnGoogleLabel.textContent = 'Signing in with Google…';
+      setStatus('info', 'Select your Google account in the popup window…');
+
+      try {
+        const { auth, authMod } = await loadFirebase();
+        const provider = new authMod.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+
+        const result = await authMod.signInWithPopup(auth, provider);
+        const cred = authMod.GoogleAuthProvider.credentialFromResult(result);
+        const idToken = cred?.idToken || result?._tokenResponse?.oauthIdToken || '';
+        const accessToken = cred?.accessToken || result?._tokenResponse?.oauthAccessToken || '';
+
+        if (!idToken && !accessToken) {
+          throw new Error('Google did not return an OAuth token. Please try again.');
+        }
+
+        setStatus('info', 'Sending sign-in back to VeloForge Desktop…');
+        const deliveredViaFetch = await sendToDesktop({
+          state,
+          idToken,
+          accessToken,
+        });
+
+        if (deliveredViaFetch) {
+          headingEl.textContent = 'You’re signed in!';
+          subtextEl.textContent = `Signed in as ${result.user?.email || result.user?.displayName || 'Google account'}. Returning to VeloForge Desktop…`;
+          btnGoogle.style.display = 'none';
+          btnCancel.style.display = 'none';
+          setStatus('success', '✅ Connected to VeloForge Desktop! You can close this tab.');
+          setTimeout(() => window.close(), 1200);
+        }
+      } catch (err) {
+        btnGoogle.disabled = false;
+        btnCancel.disabled = false;
+        btnGoogleLabel.textContent = 'Continue with Google';
+
+        const code = err?.code || '';
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          setStatus('info', 'Google sign-in popup was closed. Click the button above to try again.');
+        } else if (code === 'auth/popup-blocked') {
+          setStatus('error', 'Popup was blocked by your browser. Please allow popups for veloforge.xyz and click Continue with Google again.');
+        } else {
+          setStatus('error', err?.message || 'Google sign-in failed. Please try again.');
+        }
+      }
+    });
+
+    btnCancel.addEventListener('click', async () => {
+      if (!validParams) return;
+      btnGoogle.disabled = true;
+      btnCancel.disabled = true;
+      await sendToDesktop({ state, error: 'Google sign-in was cancelled.' });
+      setStatus('info', 'Sign-in cancelled. You can close this tab and return to VeloForge Desktop.');
+      setTimeout(() => window.close(), 800);
+    });
+  </script>
+</body>
+</html>

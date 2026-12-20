@@ -105,4 +105,9 @@ export const FEEDBACK_CONFIG = {
   repo: 'abcderic73/VeloForge',
 };
 
+export const DESKTOP_CONFIG = {
+  windowsInstallerUrl: 'https://github.com/abcderic73/VeloForge/releases/download/desktop-win/VeloForge-Setup.exe',
+  releasesUrl: 'https://github.com/abcderic73/VeloForge/releases/tag/desktop-win',
+};
+
 export { BUILTIN_WORKOUTS } from './workouts/library.js';

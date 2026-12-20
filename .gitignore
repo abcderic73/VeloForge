@@ -1,0 +1,8 @@
+# Desktop Electron build artifacts & dependencies
+desktop/node_modules/
+desktop/dist/
+desktop/*.log
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

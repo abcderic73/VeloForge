@@ -17,7 +17,8 @@ class WakeLockManager {
 
   async acquire() {
     this.desired = true;
-    if (!this.supported) return false;
+    try { window.veloforgeDesktop?.setWakeLock?.(true); } catch {}
+    if (!this.supported) return Boolean(window.veloforgeDesktop?.setWakeLock);
     try {
       this.sentinel = await navigator.wakeLock.request('screen');
       this.sentinel.addEventListener('release', () => {
@@ -31,6 +32,7 @@ class WakeLockManager {
 
   async release() {
     this.desired = false;
+    try { window.veloforgeDesktop?.setWakeLock?.(false); } catch {}
     if (this.sentinel) {
       try {
         await this.sentinel.release();

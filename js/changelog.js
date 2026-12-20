@@ -283,7 +283,7 @@ export async function fetchReleases({ force = false } = {}) {
     }
     const raw = await res.json();
     const remote = (Array.isArray(raw) ? raw : [])
-      .filter((r) => r && !r.draft && !r.prerelease)
+      .filter((r) => r && !r.draft && !r.prerelease && !/^desktop-/i.test(String(r.tag_name || '')))
       .map((r) => {
         const version = normalizeVersion(r.tag_name || r.name || '');
         const { items, customDate } = parseReleaseBody(r.body || '');

@@ -1,0 +1,56 @@
+{
+  "name": "veloforge-desktop",
+  "productName": "VeloForge",
+  "version": "1.0.0",
+  "description": "VeloForge Desktop — Chromium-based BLE Smart Cycling Trainer Studio for Windows",
+  "main": "main.js",
+  "private": true,
+  "author": "VeloForge",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "start:local": "electron . --local",
+    "build:win": "electron-builder --win nsis",
+    "build:win:dir": "electron-builder --win --dir"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "xyz.veloforge.desktop",
+    "productName": "VeloForge",
+    "copyright": "Copyright © VeloForge",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "VeloForge-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "VeloForge",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

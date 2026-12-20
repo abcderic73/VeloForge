@@ -2,7 +2,7 @@
 // Athlete Profile, Training Zones & Backup Settings View
 // ============================================================================
 
-import { POWER_ZONES, HR_ZONES } from '../config.js';
+import { POWER_ZONES, HR_ZONES, DESKTOP_CONFIG } from '../config.js';
 import { db } from '../storage/db.js';
 import { getGitHubIssuesUrl } from '../integrations/feedback.js';
 import { getReleases, getLatestVersion } from '../changelog.js';
@@ -310,6 +310,24 @@ export class SettingsView {
             </div>
           </div>
         </div>
+
+        <!-- Windows Desktop App (.exe) -->
+        ${!window.veloforgeDesktop?.isDesktop ? `
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">🖥️ VeloForge Desktop for Windows</h3>
+              <div class="card-sub">Standalone Chromium desktop app (.exe) — no Microsoft Store required. Includes full BLE sensor support, Google Sign-In, and automatic updates.</div>
+            </div>
+            <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
+              ⬇ Download Windows Installer (.exe)
+            </a>
+          </div>
+          <div style="font-size:12px;color:var(--text-2);margin-top:2px;line-height:1.45">
+            First install note: Windows SmartScreen may prompt on unsigned indie installers — click <strong>More info → Run anyway</strong> to install.
+          </div>
+        </div>
+        ` : ''}
 
         <!-- What's New & Changelog -->
         <div class="card">

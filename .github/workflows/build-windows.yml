@@ -1,0 +1,80 @@
+name: Build Windows Desktop Installer (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/build-windows.yml'
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Build VeloForge-Setup.exe (NSIS)
+        working-directory: desktop
+        run: npm run build:win
+
+      - name: Verify installer output
+        shell: pwsh
+        run: |
+          $exe = "desktop/dist/VeloForge-Setup.exe"
+          if (-not (Test-Path $exe)) {
+            Write-Error "Expected installer not found at $exe"
+            exit 1
+          }
+          Get-Item $exe | Select-Object Name, Length
+
+      - name: Upload installer build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeloForge-Setup-Windows
+          path: desktop/dist/VeloForge-Setup.exe
+          if-no-files-found: error
+
+      - name: Publish VeloForge-Setup.exe to rolling desktop-win release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "desktop-win"
+          $exe = "desktop/dist/VeloForge-Setup.exe"
+          $notes = @(
+            'Standalone Chromium-based Windows desktop installer for **VeloForge** (no Microsoft Store required).'
+            ''
+            '### Highlights'
+            '- One-click Windows installer (no administrator rights required)'
+            '- Full Web Bluetooth support (FTMS smart trainers, HR, Power, Speed/Cadence, Zwift Click, Grade Riser) with built-in sensor picker'
+            '- Google Sign-In, Email/Password Cloud Sync, Strava, and Intervals.icu OAuth'
+            '- Automatically stays up to date with https://veloforge.xyz'
+            ''
+            '> **First-install note:** Because this indie installer is not yet code-signed, Windows SmartScreen may show a warning on first run — click **More info → Run anyway** to install.'
+          ) -join "`n"
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe --clobber
+            gh release edit $tag --notes $notes --latest=false
+          } else {
+            gh release create $tag $exe --title "VeloForge Desktop for Windows" --notes $notes --latest=false
+          }

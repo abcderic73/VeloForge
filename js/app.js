@@ -2,7 +2,7 @@
 // VeloForge Main Application Controller
 // ============================================================================
 
-import { BUILTIN_WORKOUTS, DEFAULT_SETTINGS } from './config.js';
+import { BUILTIN_WORKOUTS, DEFAULT_SETTINGS, DESKTOP_CONFIG } from './config.js';
 import { BUILTIN_ROUTES } from './routes/gpxParser.js';
 import { RouteEngine } from './routes/routeEngine.js';
 import { db } from './storage/db.js';
@@ -118,6 +118,7 @@ class VeloForgeApp {
     this._recentPower = [];
     this._tickTimer = null;
     this._deferredInstallPrompt = null;
+    this._onModalClose = null;
 
     this.devices = new DeviceManager({
       getSettings: () => this.settings,
@@ -176,6 +177,7 @@ class VeloForgeApp {
     // Set sensible initial ERG target (~60% FTP)
     this.devices.targetPower = Math.round((this.settings.ftp || 250) * 0.6);
 
+    this._initDesktopBridge();
     this._bindGlobalUI();
     this._initPwa();
     this.views.ride.mount();
@@ -343,7 +345,134 @@ class VeloForgeApp {
     });
   }
 
+  _initDesktopBridge() {
+    const desktop = window.veloforgeDesktop;
+    if (!desktop?.isDesktop) return;
+
+    document.documentElement.classList.add('desktop-app');
+
+    // Bridge Chromium Web Bluetooth requestDevice() to an in-app sensor picker modal
+    if (navigator.bluetooth && typeof navigator.bluetooth.requestDevice === 'function') {
+      const origRequestDevice = navigator.bluetooth.requestDevice.bind(navigator.bluetooth);
+      const escHtml = (s = '') =>
+        String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+      navigator.bluetooth.requestDevice = (options) => {
+        desktop.notifyBluetoothScanStart?.();
+
+        let settled = false;
+        let choosing = false;
+        let unsubscribe = null;
+        let rejectCancel = null;
+
+        const cancelPromise = new Promise((_resolve, reject) => {
+          rejectCancel = reject;
+        });
+
+        const cleanup = (closeUi = true) => {
+          if (unsubscribe) {
+            try { unsubscribe(); } catch {}
+            unsubscribe = null;
+          }
+          if (closeUi && !document.getElementById('modal-backdrop')?.classList.contains('hidden')) {
+            this._onModalClose = null;
+            this.closeModal();
+          }
+        };
+
+        const cancelScan = () => {
+          if (settled) return;
+          settled = true;
+          desktop.cancelBluetoothScan?.();
+          cleanup(false);
+          if (rejectCancel) {
+            rejectCancel(new DOMException('User cancelled the Bluetooth device chooser.', 'NotFoundError'));
+          }
+        };
+
+        const renderDevices = (devices = []) => {
+          const listEl = document.getElementById('vf-bt-device-list');
+          const statusEl = document.getElementById('vf-bt-status-text');
+          if (!listEl) return;
+
+          if (choosing) return;
+
+          if (!devices.length) {
+            if (statusEl) statusEl.textContent = 'Scanning for nearby Bluetooth sensors…';
+            listEl.innerHTML = `
+              <div class="bt-device-empty">
+                No matching sensors found yet.<br />
+                Spin your trainer pedals, wet your HR strap, or tap your Zwift Click button to wake it up.
+              </div>
+            `;
+            return;
+          }
+
+          if (statusEl) {
+            statusEl.textContent = `Found ${devices.length} Bluetooth ${devices.length === 1 ? 'device' : 'devices'} — click one to connect:`;
+          }
+
+          listEl.innerHTML = devices.map((d) => `
+            <button type="button" class="bt-device-row" data-bt-id="${escHtml(d.deviceId)}">
+              <div>
+                <div class="bt-device-name">${escHtml(d.deviceName || 'Unnamed BLE Sensor')}</div>
+                <div class="bt-device-id">${escHtml(d.deviceId)}</div>
+              </div>
+              <span class="bt-device-cta">Connect →</span>
+            </button>
+          `).join('');
+
+          listEl.querySelectorAll('[data-bt-id]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              if (settled || choosing) return;
+              choosing = true;
+              const id = btn.getAttribute('data-bt-id') || '';
+              if (statusEl) statusEl.textContent = 'Connecting to selected sensor…';
+              listEl.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+              desktop.selectBluetoothDevice?.(id);
+            });
+          });
+        };
+
+        this.openModal({
+          title: '📡 Connect Bluetooth Sensor',
+          bodyHtml: `
+            <div class="bt-picker-status">
+              <span class="bt-spinner" aria-hidden="true"></span>
+              <span id="vf-bt-status-text">Scanning for nearby Bluetooth sensors…</span>
+            </div>
+            <div class="bt-device-list" id="vf-bt-device-list">
+              <div class="bt-device-empty">
+                Searching for compatible BLE devices…<br />
+                Make sure Bluetooth is turned on in Windows and your sensor is awake.
+              </div>
+            </div>
+          `,
+          footerButtons: [
+            { label: 'Cancel', className: 'btn btn-ghost', onClick: () => this.closeModal() },
+          ],
+          onClose: () => cancelScan(),
+        });
+
+        unsubscribe = desktop.onBluetoothDevices?.((devices) => renderDevices(devices)) || null;
+
+        const nativePromise = origRequestDevice(options);
+        nativePromise.catch(() => {});
+
+        return Promise.race([nativePromise, cancelPromise]).finally(() => {
+          settled = true;
+          cleanup(true);
+        });
+      };
+    }
+  }
+
   _initPwa() {
+    const isDesktopApp = Boolean(window.veloforgeDesktop?.isDesktop);
+    const isStandalonePwa =
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      window.navigator.standalone === true;
+
     // Register offline Service Worker (works on https:// GitHub Pages and http://localhost)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch((err) => {
@@ -351,13 +480,26 @@ class VeloForgeApp {
       });
     }
 
+    // Show direct Windows .exe download button on Windows web browsers (hidden inside desktop app / installed PWA)
+    const winDownloadBtn = document.getElementById('btn-download-windows');
+    const isWindowsBrowser = /Windows/i.test(navigator.userAgent || '') && !isDesktopApp && !isStandalonePwa;
+    if (winDownloadBtn) {
+      winDownloadBtn.href = DESKTOP_CONFIG.windowsInstallerUrl;
+      if (isWindowsBrowser) {
+        winDownloadBtn.classList.remove('hidden');
+      }
+    }
+
     const installBtn = document.getElementById('btn-install-pwa');
-    if (!installBtn) return;
+    if (!installBtn || isDesktopApp) return;
 
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       this._deferredInstallPrompt = e;
-      installBtn.classList.remove('hidden');
+      // On Windows browsers, prefer the dedicated .exe button in the top bar
+      if (!isWindowsBrowser) {
+        installBtn.classList.remove('hidden');
+      }
     });
 
     installBtn.addEventListener('click', async () => {
@@ -1404,6 +1546,9 @@ class VeloForgeApp {
         footerButtons: [
           { label: 'Continue as Guest', className: 'btn btn-ghost', onClick: () => this.closeModal() },
         ],
+        onClose: () => {
+          window.veloforgeDesktop?.cancelGoogleSignIn?.();
+        },
       });
 
       const showErr = (msg) => {
@@ -1418,15 +1563,21 @@ class VeloForgeApp {
 
       document.getElementById('auth-btn-google')?.addEventListener('click', async (ev) => {
         const btn = ev.currentTarget;
+        const origHtml = btn.innerHTML;
         btn.disabled = true;
+        if (window.veloforgeDesktop?.isDesktop) {
+          btn.textContent = 'Continue in your browser…';
+        }
         try {
           const res = await this.cloud.signInWithGoogle();
           if (res) {
+            this._onModalClose = null;
             this.closeModal();
             this.toast(`Signed in as ${this.cloud.displayName}! Syncing your data…`, 'success');
           }
         } catch (err) {
           btn.disabled = false;
+          btn.innerHTML = origHtml;
           showErr(friendlyAuthError(err));
         }
       });
@@ -1814,7 +1965,13 @@ class VeloForgeApp {
     }
   }
 
-  openModal({ title, bodyHtml, footerButtons = [] }) {
+  openModal({ title, bodyHtml, footerButtons = [], onClose = null }) {
+    if (this._onModalClose) {
+      const prev = this._onModalClose;
+      this._onModalClose = null;
+      try { prev(); } catch {}
+    }
+    this._onModalClose = typeof onClose === 'function' ? onClose : null;
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-body').innerHTML = bodyHtml;
     const footer = document.getElementById('modal-footer');
@@ -1831,6 +1988,11 @@ class VeloForgeApp {
 
   closeModal() {
     document.getElementById('modal-backdrop').classList.add('hidden');
+    if (this._onModalClose) {
+      const cb = this._onModalClose;
+      this._onModalClose = null;
+      try { cb(); } catch {}
+    }
   }
 
   toast(message, type = 'info') {
