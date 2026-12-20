@@ -34,7 +34,11 @@
       </div>
 
       <nav class="nav-list" aria-label="Main navigation">
-        <button class="nav-btn active" data-view="ride">
+        <button class="nav-btn active" data-view="home">
+          <span class="nav-icon">🏠</span>
+          <span>Home</span>
+        </button>
+        <button class="nav-btn" data-view="ride">
           <span class="nav-icon">⚡</span>
           <span>Ride</span>
         </button>
@@ -91,33 +95,13 @@
       <!-- Top Bar -->
       <header class="topbar">
         <div class="topbar-left">
-          <h1 class="view-title" id="view-title">Ride Dashboard</h1>
+          <h1 class="view-title" id="view-title">Home</h1>
           <span class="recording-badge hidden" id="topbar-rec-badge">
             <span class="rec-dot"></span>
             <span id="topbar-rec-time">00:00:00</span>
           </span>
         </div>
         <div class="topbar-right">
-          <div class="sensor-pills" id="topbar-sensor-pills">
-            <button class="mini-sensor-pill" data-goto="sensors" id="pill-trainer" title="Smart Trainer">
-              <span class="dot"></span><span>Trainer</span>
-            </button>
-            <button class="mini-sensor-pill" data-goto="sensors" id="pill-hr" title="Heart Rate Monitor">
-              <span class="dot"></span><span>HR</span>
-            </button>
-            <button class="mini-sensor-pill" data-goto="sensors" id="pill-power" title="Power Meter">
-              <span class="dot"></span><span>PWR</span>
-            </button>
-            <button class="mini-sensor-pill" data-goto="sensors" id="pill-csc" title="Speed / Cadence">
-              <span class="dot"></span><span>CSC</span>
-            </button>
-            <button class="mini-sensor-pill" data-goto="sensors" id="pill-shifter" title="Zwift Click Virtual Shifter">
-              <span class="dot"></span><span>Click</span>
-            </button>
-            <button class="mini-sensor-pill" data-goto="sensors" id="pill-riser" title="Standalone Grade Riser (FTMS)">
-              <span class="dot"></span><span>Riser</span>
-            </button>
-          </div>
           <button class="btn btn-sm btn-primary hidden" id="btn-install-pwa" title="Install VeloForge as a standalone app">
             ⬇ Install App
           </button>
@@ -132,7 +116,8 @@
 
       <!-- Views Container -->
       <div class="views-container">
-        <section class="view active" id="view-ride"></section>
+        <section class="view active" id="view-home"></section>
+        <section class="view" id="view-ride"></section>
         <section class="view" id="view-workouts"></section>
         <section class="view" id="view-routes"></section>
         <section class="view" id="view-builder"></section>

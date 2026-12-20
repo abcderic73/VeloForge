@@ -55,6 +55,7 @@ export const HR_ZONES = [
 ];
 
 export const DEFAULT_SETTINGS = {
+  firstName: '',
   ftp: 250,
   weightKg: 75,
   maxHr: 190,

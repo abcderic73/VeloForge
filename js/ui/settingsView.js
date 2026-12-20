@@ -72,6 +72,11 @@ export class SettingsView {
 
           <div class="form-grid">
             <div class="field">
+              <label for="set-first-name">First Name</label>
+              <input class="input" type="text" id="set-first-name" maxlength="40" placeholder="e.g. Alex" value="${esc(s.firstName || '')}" autocomplete="given-name" />
+              <span class="field-hint">Used for your Home screen greeting (optional).</span>
+            </div>
+            <div class="field">
               <label for="set-ftp">Functional Threshold Power (FTP, Watts)</label>
               <input class="input mono" type="number" id="set-ftp" min="50" max="600" value="${s.ftp}" />
               <span class="field-hint">Scales all workout targets, zones, IF, and TSS.</span>
@@ -309,6 +314,7 @@ export class SettingsView {
 
     this.container.querySelector('#set-btn-save').addEventListener('click', async () => {
       const next = {
+        firstName: (this.container.querySelector('#set-first-name')?.value || '').trim(),
         ftp: Math.max(50, Number(this.container.querySelector('#set-ftp').value) || 250),
         weightKg: Math.max(35, Number(this.container.querySelector('#set-weight').value) || 75),
         maxHr: Math.max(120, Number(this.container.querySelector('#set-maxhr').value) || 190),

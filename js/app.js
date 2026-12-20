@@ -38,6 +38,7 @@ import {
   submitFeedback,
 } from './integrations/feedback.js';
 
+import { HomeView } from './ui/homeView.js';
 import { RideView } from './ui/rideView.js';
 import { WorkoutsView } from './ui/workoutsView.js';
 import { RoutesView } from './ui/routesView.js';
@@ -47,6 +48,7 @@ import { SensorsView } from './ui/sensorsView.js';
 import { SettingsView } from './ui/settingsView.js';
 
 const VIEW_TITLES = {
+  home: 'Home',
   ride: 'Ride Dashboard',
   workouts: 'Workout Library',
   routes: 'Route Simulation (GPX)',
@@ -89,7 +91,7 @@ function createEmptyRide() {
 
 class VeloForgeApp {
   constructor() {
-    this.currentView = 'ride';
+    this.currentView = 'home';
     this.settings = { ...DEFAULT_SETTINGS };
     this.customWorkouts = [];
     this.customRoutes = [];
@@ -152,6 +154,7 @@ class VeloForgeApp {
     });
 
     this.views = {
+      home: new HomeView(document.getElementById('view-home'), this),
       ride: new RideView(document.getElementById('view-ride'), this),
       workouts: new WorkoutsView(document.getElementById('view-workouts'), this),
       routes: new RoutesView(document.getElementById('view-routes'), this),
@@ -185,7 +188,7 @@ class VeloForgeApp {
         this.toast(`Strava login failed: ${stravaCb.error}`, 'error');
       }
     } else {
-      this.navigate('ride');
+      this.navigate('home');
     }
 
     // Initialize Firebase Auth & Cloud Sync in the background (non-blocking for offline PWA startup)
@@ -224,14 +227,10 @@ class VeloForgeApp {
       btn.addEventListener('click', () => this.navigate(btn.dataset.view));
     });
 
-    // Topbar sensor pills jump to sensors view
-    document.querySelectorAll('[data-goto="sensors"]').forEach((el) => {
-      el.addEventListener('click', () => this.navigate('sensors'));
-    });
-
     // Quick simulator buttons
     const toggleSim = () => {
       this.devices.toggleSimulator();
+      if (this.currentView === 'home') this.views.home.render();
       if (this.currentView === 'sensors') this.views.sensors.render();
       if (this.currentView === 'ride') this.views.ride.render();
     };
@@ -514,6 +513,8 @@ class VeloForgeApp {
 
     if (this.currentView === 'ride') {
       this.views.ride.render();
+    } else if (this.currentView === 'home') {
+      this.views.home.updateLive();
     } else if (this.currentView === 'sensors') {
       this.views.sensors.updateLive();
     }
@@ -901,6 +902,66 @@ class VeloForgeApp {
     this.views.ride.render();
   }
 
+  startFreeRide() {
+    if (!this.ride.active) {
+      this.clearActiveWorkoutOrRoute();
+    }
+    this.navigate('ride');
+  }
+
+  getRiderFirstName() {
+    const explicit = (this.settings.firstName || '').trim();
+    if (explicit) return explicit;
+    const cloudName = (this.cloud.user?.displayName || '').trim();
+    if (cloudName) return cloudName.split(/\s+/)[0];
+    const stravaFirst = (this.strava.athlete?.firstname || '').trim();
+    if (stravaFirst) return stravaFirst;
+    return '';
+  }
+
+  openEditNameModal() {
+    const current = this.settings.firstName || this.getRiderFirstName() || '';
+    const escAttr = (s = '') =>
+      String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    this.openModal({
+      title: 'Personalize Greeting',
+      bodyHtml: `
+        <form id="name-modal-form" style="display:flex;flex-direction:column;gap:10px">
+          <div class="field">
+            <label for="modal-first-name">First Name</label>
+            <input class="input" id="modal-first-name" type="text" maxlength="40" placeholder="e.g. Alex" value="${escAttr(current)}" autocomplete="given-name" />
+            <span class="field-hint">Shown on your Home screen greeting. Leave blank to use Guest mode (or your signed-in account name).</span>
+          </div>
+        </form>
+      `,
+      footerButtons: [
+        { label: 'Cancel', className: 'btn btn-ghost', onClick: () => this.closeModal() },
+        {
+          label: 'Save Name',
+          className: 'btn btn-primary',
+          onClick: async () => {
+            const nextName = (document.getElementById('modal-first-name')?.value || '').trim();
+            await this.updateSettings({ firstName: nextName });
+            this.closeModal();
+          },
+        },
+      ],
+    });
+
+    const input = document.getElementById('modal-first-name');
+    if (input) {
+      input.focus();
+      input.select();
+    }
+    document.getElementById('name-modal-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const nextName = (document.getElementById('modal-first-name')?.value || '').trim();
+      await this.updateSettings({ firstName: nextName });
+      this.closeModal();
+    });
+  }
+
   async setVirtualGearPreset(presetId) {
     this.settings.virtualGearPreset = presetId;
     this.settings.updatedAt = Date.now();
@@ -1025,6 +1086,7 @@ class VeloForgeApp {
     audioCues.setEnabled(this.settings.audioCues);
     this.devices._recomputeTelemetry();
     this._updateChrome();
+    if (this.currentView === 'home') this.views.home.render();
     this.toast('Settings saved!', 'success');
   }
 
@@ -1032,6 +1094,7 @@ class VeloForgeApp {
   _onCloudAuthChange(user) {
     this._updateAccountChrome();
     if (this.currentView === 'settings') this.views.settings.render();
+    if (this.currentView === 'home') this.views.home.render();
 
     if (user?.uid) {
       if (this._lastSyncedUid !== user.uid) {
@@ -1532,6 +1595,7 @@ class VeloForgeApp {
   // ---- Chrome, Pills, Modal & Toasts ----
   _onDeviceStatusChange(status) {
     this._updateChrome(status);
+    if (this.currentView === 'home') this.views.home.render();
     if (this.currentView === 'ride') this.views.ride.render();
   }
 
@@ -1552,19 +1616,6 @@ class VeloForgeApp {
     simDot.className = `dot ${status.simulatorRunning ? 'sim' : ''}`;
     simLabel.textContent = status.simulatorRunning ? 'Simulator Running' : 'Simulator Off';
     quickSim.textContent = status.simulatorRunning ? '🎮 Stop Sim' : '🎮 Simulator';
-
-    const setPill = (id, s) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.classList.toggle('connected', s.connected);
-      el.classList.toggle('simulated', !s.connected && s.simulated);
-    };
-    setPill('pill-trainer', status.trainer);
-    setPill('pill-hr', status.hr);
-    setPill('pill-power', status.power);
-    setPill('pill-csc', status.csc);
-    setPill('pill-shifter', status.shifter);
-    setPill('pill-riser', status.riser);
   }
 
   _updateRecordingBadge() {
