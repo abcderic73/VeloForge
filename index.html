@@ -102,12 +102,27 @@
           </span>
         </div>
         <div class="topbar-right">
-          <a class="btn btn-sm btn-primary hidden" id="btn-download-windows" href="https://github.com/abcderic73/VeloForge/releases/download/desktop-win/VeloForge-Setup.exe" title="Download VeloForge Desktop for Windows (.exe)" style="text-decoration:none">
-            ⬇ Windows App
-          </a>
-          <button class="btn btn-sm btn-primary hidden" id="btn-install-pwa" title="Install VeloForge as a standalone app">
-            ⬇ Install App
-          </button>
+          <div class="install-menu hidden" id="install-menu">
+            <button class="btn btn-sm btn-primary" id="btn-install-menu" type="button" aria-haspopup="menu" aria-expanded="false" title="Install VeloForge on Windows, mobile, or browser">
+              ⬇ Install App <span class="install-caret" aria-hidden="true">▾</span>
+            </button>
+            <div class="install-dropdown hidden" id="install-dropdown" role="menu" aria-labelledby="btn-install-menu">
+              <a class="install-option" id="install-opt-windows" role="menuitem" href="https://github.com/abcderic73/VeloForge/releases/download/desktop-win/VeloForge-Setup.exe">
+                <span class="install-opt-icon" aria-hidden="true">🖥️</span>
+                <span class="install-opt-body">
+                  <span class="install-opt-title">Windows App (.exe) <span class="install-opt-badge hidden" id="install-badge-windows">Recommended</span></span>
+                  <span class="install-opt-sub">Standalone desktop installer — no Store needed</span>
+                </span>
+              </a>
+              <button class="install-option" id="install-opt-browser" type="button" role="menuitem">
+                <span class="install-opt-icon" aria-hidden="true">📱</span>
+                <span class="install-opt-body">
+                  <span class="install-opt-title">Browser / Mobile App <span class="install-opt-badge hidden" id="install-badge-browser">Recommended</span></span>
+                  <span class="install-opt-sub" id="install-opt-browser-sub">Install directly on phone, tablet, or browser</span>
+                </span>
+              </button>
+            </div>
+          </div>
           <button class="btn btn-sm btn-ghost" id="btn-theme-toggle" title="Switch between Dark and Light mode">
             ☀️ Light
           </button>

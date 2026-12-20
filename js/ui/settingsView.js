@@ -311,17 +311,24 @@ export class SettingsView {
           </div>
         </div>
 
-        <!-- Windows Desktop App (.exe) -->
+        <!-- Desktop & Mobile App Install -->
         ${!window.veloforgeDesktop?.isDesktop ? `
         <div class="card">
           <div class="card-header" style="flex-wrap:wrap">
             <div>
-              <h3 class="card-title">🖥️ VeloForge Desktop for Windows</h3>
-              <div class="card-sub">Standalone Chromium desktop app (.exe) — no Microsoft Store required. Includes full BLE sensor support, Google Sign-In, and automatic updates.</div>
+              <h3 class="card-title">🖥️ VeloForge Desktop &amp; Mobile App</h3>
+              <div class="card-sub">Install VeloForge standalone on Windows (.exe) or add it to your phone/tablet home screen directly from your browser — no app store required.</div>
             </div>
-            <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
-              ⬇ Download Windows Installer (.exe)
-            </a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${!this.app._pwaInfo?.isStandalonePwa ? `
+                <button type="button" class="btn btn-ghost btn-sm" id="set-btn-install-mobile">
+                  📱 Install Browser / Mobile App
+                </button>
+              ` : ''}
+              <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
+                ⬇ Windows Installer (.exe)
+              </a>
+            </div>
           </div>
         </div>
         ` : ''}
@@ -525,6 +532,10 @@ export class SettingsView {
       if (ev.target.checked && this.app.intervals.isConnected) {
         await this.app.syncIntervalsPlan({ silent: true }).catch(() => {});
       }
+    });
+
+    this.container.querySelector('#set-btn-install-mobile')?.addEventListener('click', () => {
+      this.app.triggerPwaInstall();
     });
 
     this.container.querySelector('#set-btn-changelog')?.addEventListener('click', () => {

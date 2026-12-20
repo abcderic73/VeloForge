@@ -2610,9 +2610,107 @@ button, input, select, textarea {
 }
 
 /* ---------- Desktop (Electron) Bluetooth Picker & Overrides ---------- */
+.desktop-app #install-menu,
 .desktop-app #btn-download-windows,
 .desktop-app #btn-install-pwa {
   display: none !important;
+}
+
+/* ---------- Topbar Install App Dropdown ---------- */
+.install-menu {
+  position: relative;
+}
+
+.install-caret {
+  font-size: 11px;
+  opacity: 0.85;
+  margin-left: 2px;
+}
+
+.install-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 288px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.install-dropdown.hidden {
+  display: none;
+}
+
+.install-option {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-0);
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.install-option:hover,
+.install-option:focus-visible {
+  background: var(--bg-2);
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+.install-opt-icon {
+  font-size: 18px;
+  line-height: 1.2;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.install-opt-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.install-opt-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-0);
+}
+
+.install-opt-sub {
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.35;
+}
+
+.install-opt-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .bt-picker-status {
