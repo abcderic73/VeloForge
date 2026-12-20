@@ -1,7 +1,7 @@
 {
   "name": "veloforge-desktop",
   "productName": "VeloForge",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "VeloForge Desktop — Chromium-based BLE Smart Cycling Trainer Studio for Windows",
   "main": "main.js",
   "private": true,
@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "electron": "^35.0.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.0.12"
   },
   "build": {
     "appId": "xyz.veloforge.desktop",
@@ -41,7 +41,13 @@
           ]
         }
       ],
-      "artifactName": "VeloForge-Setup.exe"
+      "artifactName": "VeloForge-Setup.exe",
+      "azureSignOptions": {
+        "publisherName": "Eric Wohnig",
+        "endpoint": "https://eus.codesigning.azure.net/",
+        "certificateProfileName": "veloforge-public",
+        "codeSigningAccountName": "VeloForge"
+      }
     },
     "nsis": {
       "oneClick": true,

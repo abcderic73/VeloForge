@@ -31,11 +31,15 @@ jobs:
         working-directory: desktop
         run: npm install
 
-      - name: Build VeloForge-Setup.exe (NSIS)
+      - name: Build and sign VeloForge-Setup.exe (NSIS + Azure Artifact Signing)
         working-directory: desktop
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: npm run build:win
 
-      - name: Verify installer output
+      - name: Verify installer output & digital signature
         shell: pwsh
         run: |
           $exe = "desktop/dist/VeloForge-Setup.exe"
@@ -44,6 +48,14 @@ jobs:
             exit 1
           }
           Get-Item $exe | Select-Object Name, Length
+          $sig = Get-AuthenticodeSignature $exe
+          Write-Host "Signature Status: $($sig.Status)"
+          Write-Host "Signer: $($sig.SignerCertificate.Subject)"
+          Write-Host "Timestamp: $($sig.TimeStamperCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') {
+            Write-Error "Expected a Valid Authenticode signature, got: $($sig.Status) ($($sig.StatusMessage))"
+            exit 1
+          }
 
       - name: Upload installer build artifact
         uses: actions/upload-artifact@v4
@@ -63,12 +75,11 @@ jobs:
             'Standalone Chromium-based Windows desktop installer for **VeloForge** (no Microsoft Store required).'
             ''
             '### Highlights'
+            '- Digitally signed with Microsoft Azure Artifact Signing'
             '- One-click Windows installer (no administrator rights required)'
             '- Full Web Bluetooth support (FTMS smart trainers, HR, Power, Speed/Cadence, Zwift Click, Grade Riser) with built-in sensor picker'
             '- Google Sign-In, Email/Password Cloud Sync, Strava, and Intervals.icu OAuth'
             '- Automatically stays up to date with https://veloforge.xyz'
-            ''
-            '> **First-install note:** Because this indie installer is not yet code-signed, Windows SmartScreen may show a warning on first run — click **More info → Run anyway** to install.'
           ) -join "`n"
 
           gh release view $tag 2>$null

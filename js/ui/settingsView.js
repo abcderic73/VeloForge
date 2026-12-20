@@ -323,9 +323,6 @@ export class SettingsView {
               ⬇ Download Windows Installer (.exe)
             </a>
           </div>
-          <div style="font-size:12px;color:var(--text-2);margin-top:2px;line-height:1.45">
-            First install note: Windows SmartScreen may prompt on unsigned indie installers — click <strong>More info → Run anyway</strong> to install.
-          </div>
         </div>
         ` : ''}
 
