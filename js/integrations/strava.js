@@ -63,12 +63,38 @@ export class StravaClient {
 
   /**
    * Redirect browser to Strava OAuth consent screen.
+   * Inside VeloForge Desktop (Electron), opens the user's real system browser
+   * (so Google/Apple sign-in on Strava works seamlessly) and returns the result.
    */
-  beginOAuth() {
+  async beginOAuth() {
     if (!this.isConfigured) {
       throw new Error('Strava API is not configured.');
     }
     const redirectUri = `${window.location.origin}${window.location.pathname}`;
+
+    if (window.veloforgeDesktop?.startExternalOAuth) {
+      const params = new URLSearchParams({
+        client_id: String(STRAVA_CONFIG.clientId),
+        response_type: 'code',
+        redirect_uri: redirectUri,
+        approval_prompt: 'auto',
+        scope: STRAVA_CONFIG.scope || 'read,activity:write',
+        state: '__VF_STATE__',
+      });
+      const authorizeUrlTemplate = `https://www.strava.com/oauth/authorize?${params.toString()}`;
+      const res = await window.veloforgeDesktop.startExternalOAuth({
+        provider: 'strava',
+        authorizeUrlTemplate,
+      });
+      if (res?.error) {
+        return { handled: true, cancelled: res.error === 'access_denied', error: res.error };
+      }
+      if (!res?.code) {
+        return { handled: true, error: 'Strava did not return an authorization code.' };
+      }
+      return this.exchangeCode(res.code);
+    }
+
     const state = `vf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
     try {
       sessionStorage.setItem(STATE_KEY, state);
@@ -83,6 +109,7 @@ export class StravaClient {
       state,
     });
     window.location.href = `https://www.strava.com/oauth/authorize?${params.toString()}`;
+    return { handled: false, redirected: true };
   }
 
   /**
@@ -119,6 +146,10 @@ export class StravaClient {
       return { handled: true, error: 'OAuth state mismatch — please try connecting again.' };
     }
 
+    return this.exchangeCode(code);
+  }
+
+  async exchangeCode(code) {
     try {
       const res = await fetch(workerEndpoint('/exchange'), {
         method: 'POST',

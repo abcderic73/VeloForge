@@ -201,6 +201,8 @@ export class IntervalsClient {
 
   /**
    * Redirect browser to Intervals.icu OAuth 2.0 consent screen using PKCE (S256).
+   * Inside VeloForge Desktop (Electron), opens the user's real system browser
+   * and exchanges the returned code + PKCE verifier right inside the app.
    */
   async beginOAuth() {
     if (!this.isConfigured) {
@@ -211,9 +213,33 @@ export class IntervalsClient {
     }
 
     const redirectUri = getRedirectUri();
-    const state = `icu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
     const { verifier, challenge } = await generatePkcePair();
 
+    if (window.veloforgeDesktop?.startExternalOAuth) {
+      const params = new URLSearchParams({
+        client_id: String(INTERVALS_CONFIG.clientId),
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        scope: INTERVALS_CONFIG.scope || 'CALENDAR:READ,ACTIVITY:WRITE,SETTINGS:READ',
+        state: '__VF_STATE__',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+      });
+      const authorizeUrlTemplate = `${apiUrl('/oauth/authorize')}?${params.toString()}`;
+      const res = await window.veloforgeDesktop.startExternalOAuth({
+        provider: 'intervals',
+        authorizeUrlTemplate,
+      });
+      if (res?.error) {
+        return { handled: true, cancelled: res.error === 'access_denied', error: res.error };
+      }
+      if (!res?.code) {
+        return { handled: true, error: 'Intervals.icu did not return an authorization code.' };
+      }
+      return this.exchangeCode(res.code, verifier, redirectUri);
+    }
+
+    const state = `icu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
     this._savePendingOAuth({ state, verifier, redirectUri });
 
     const params = new URLSearchParams({
@@ -227,6 +253,7 @@ export class IntervalsClient {
     });
 
     window.location.href = `${apiUrl('/oauth/authorize')}?${params.toString()}`;
+    return { handled: false, redirected: true };
   }
 
   /**
@@ -279,13 +306,17 @@ export class IntervalsClient {
       return { handled: true, error: 'OAuth state mismatch — please try connecting again.' };
     }
 
+    return this.exchangeCode(code, pending.verifier, pending.redirectUri || getRedirectUri());
+  }
+
+  async exchangeCode(code, verifier, redirectUri = getRedirectUri()) {
     try {
       const body = new URLSearchParams({
         client_id: String(INTERVALS_CONFIG.clientId),
         grant_type: 'authorization_code',
         code,
-        redirect_uri: pending.redirectUri || getRedirectUri(),
-        code_verifier: pending.verifier,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
       });
 
       const res = await fetch(apiUrl('/api/oauth/token'), {

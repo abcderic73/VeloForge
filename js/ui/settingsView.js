@@ -420,11 +420,30 @@ export class SettingsView {
 
     const stravaConnectBtn = this.container.querySelector('#set-btn-strava-connect');
     if (stravaConnectBtn) {
-      stravaConnectBtn.addEventListener('click', () => {
+      stravaConnectBtn.addEventListener('click', async () => {
+        const origText = stravaConnectBtn.textContent;
+        if (window.veloforgeDesktop?.startExternalOAuth) {
+          stravaConnectBtn.disabled = true;
+          stravaConnectBtn.textContent = 'Continue in your browser…';
+        }
         try {
-          this.app.strava.beginOAuth();
+          const res = await this.app.strava.beginOAuth();
+          if (res?.handled) {
+            if (res.connected) {
+              this.app.toast(`Connected to Strava as ${this.app.strava.athleteDisplayName}! Rides can now auto-upload on Save.`, 'success');
+              this.render();
+              return;
+            } else if (res.cancelled) {
+              this.app.toast('Strava authorization cancelled.', 'info');
+            } else if (res.error) {
+              this.app.toast(`Strava login failed: ${res.error}`, 'error');
+            }
+          }
         } catch (err) {
           this.app.toast(err.message, 'error');
+        } finally {
+          stravaConnectBtn.disabled = false;
+          stravaConnectBtn.textContent = origText;
         }
       });
     }
@@ -451,11 +470,32 @@ export class SettingsView {
       });
     }
 
-    this.container.querySelector('#set-btn-intervals-connect')?.addEventListener('click', async () => {
+    const intervalsConnectBtn = this.container.querySelector('#set-btn-intervals-connect');
+    intervalsConnectBtn?.addEventListener('click', async () => {
+      const origText = intervalsConnectBtn.textContent;
+      if (window.veloforgeDesktop?.startExternalOAuth) {
+        intervalsConnectBtn.disabled = true;
+        intervalsConnectBtn.textContent = 'Continue in your browser…';
+      }
       try {
-        await this.app.intervals.beginOAuth();
+        const res = await this.app.intervals.beginOAuth();
+        if (res?.handled) {
+          if (res.connected) {
+            this.app.toast(`Connected to Intervals.icu as ${this.app.intervals.athleteDisplayName}! Syncing your 7-day plan…`, 'success');
+            this.render();
+            this.app.syncIntervalsPlan({ silent: false }).catch(() => {});
+            return;
+          } else if (res.cancelled) {
+            this.app.toast('Intervals.icu authorization cancelled.', 'info');
+          } else if (res.error) {
+            this.app.toast(`Intervals.icu login failed: ${res.error}`, 'error');
+          }
+        }
       } catch (err) {
         this.app.toast(err.message, 'error');
+      } finally {
+        intervalsConnectBtn.disabled = false;
+        intervalsConnectBtn.textContent = origText;
       }
     });
 

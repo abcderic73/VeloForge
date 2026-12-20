@@ -52,6 +52,7 @@ let mainWindow = null;
 let btSelectCallback = null;
 let btCancelPending = false;
 let activeAuthFlow = null; // { server, timeout, reject }
+let activeOAuthFlow = null; // { server, timeout, reject }
 let wakeBlockerId = null;
 
 // ---- Single-instance lock (prevents duplicate windows & BLE conflicts) ----
@@ -316,6 +317,194 @@ function startSystemBrowserGoogleSignIn() {
   });
 }
 
+function cancelActiveOAuthFlow(reason = 'Authorization was cancelled.') {
+  if (!activeOAuthFlow) return;
+  const flow = activeOAuthFlow;
+  activeOAuthFlow = null;
+  clearTimeout(flow.timeout);
+  try {
+    flow.server.close();
+  } catch {}
+  flow.reject(new Error(reason));
+}
+
+function isAllowedExternalOAuthUrl(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    return (
+      (h === 'www.strava.com' && u.pathname.startsWith('/oauth/authorize')) ||
+      (h === 'intervals.icu' && u.pathname.startsWith('/oauth/authorize'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+// ---- Loopback external OAuth flow for Strava & Intervals.icu ----
+// Runs in the user's real browser so "Sign in with Google", Apple, passkeys,
+// and existing browser sessions work cleanly, then hands the OAuth code back.
+function startSystemBrowserExternalOAuth({ provider, authorizeUrlTemplate } = {}) {
+  const safeProvider = provider === 'intervals' ? 'intervals' : 'strava';
+  const providerLabel = safeProvider === 'intervals' ? 'Intervals.icu' : 'Strava';
+
+  if (typeof authorizeUrlTemplate !== 'string' || !isAllowedExternalOAuthUrl(authorizeUrlTemplate)) {
+    return Promise.reject(new Error('Unsupported OAuth authorization URL.'));
+  }
+
+  if (activeOAuthFlow) {
+    cancelActiveOAuthFlow(`Replaced by a newer ${providerLabel} sign-in attempt.`);
+  }
+
+  return new Promise((resolve, reject) => {
+    const nonce = crypto.randomBytes(24).toString('hex');
+    let settled = false;
+
+    const finish = (err, payload) => {
+      if (settled) return;
+      settled = true;
+      if (activeOAuthFlow && activeOAuthFlow.server === server) {
+        clearTimeout(activeOAuthFlow.timeout);
+        activeOAuthFlow = null;
+      }
+      try {
+        server.close();
+      } catch {}
+      focusMainWindow();
+      if (err) reject(err);
+      else resolve(payload);
+    };
+
+    const server = http.createServer((req, res) => {
+      const origin = req.headers.origin || '';
+      const allowedOrigin = isAllowedAuthOrigin(origin) ? origin : APP_ORIGIN;
+
+      const setCors = () => {
+        res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+        res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Private-Network', 'true');
+        res.setHeader('Vary', 'Origin');
+      };
+
+      const reqPath = (req.url || '/').split('?')[0];
+
+      if (req.method === 'OPTIONS' && reqPath === '/callback') {
+        setCors();
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (req.method !== 'POST' || reqPath !== '/callback') {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('Not found');
+        return;
+      }
+
+      setCors();
+
+      let rawBody = '';
+      let tooLarge = false;
+      req.on('data', (chunk) => {
+        rawBody += chunk.toString('utf8');
+        if (rawBody.length > 65536) {
+          tooLarge = true;
+          req.destroy();
+        }
+      });
+
+      req.on('end', () => {
+        if (tooLarge) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+          return;
+        }
+
+        const contentType = String(req.headers['content-type'] || '').toLowerCase();
+        const isJson = contentType.includes('application/json');
+        let data = {};
+
+        try {
+          if (isJson) {
+            data = JSON.parse(rawBody || '{}');
+          } else {
+            const params = new URLSearchParams(rawBody);
+            data = {
+              state: params.get('state') || '',
+              code: params.get('code') || '',
+              error: params.get('error') || '',
+            };
+          }
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Invalid request body' }));
+          return;
+        }
+
+        if (!safeEqual(data.state, nonce)) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Invalid state parameter' }));
+          return;
+        }
+
+        if (data.error) {
+          if (isJson) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true }));
+          } else {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(renderCallbackHtml(false, data.error));
+          }
+          finish(null, { error: String(data.error) });
+          return;
+        }
+
+        const code = data.code ? String(data.code) : '';
+        if (!code) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Missing OAuth authorization code' }));
+          return;
+        }
+
+        if (isJson) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true }));
+        } else {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(renderCallbackHtml(true));
+        }
+
+        finish(null, { code });
+      });
+    });
+
+    server.on('error', (err) => {
+      finish(new Error(`Could not start local ${providerLabel} sign-in listener: ${err.message}`));
+    });
+
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      const port = addr && typeof addr === 'object' ? addr.port : 0;
+      if (!port) {
+        finish(new Error(`Could not bind local port for ${providerLabel} sign-in.`));
+        return;
+      }
+
+      const timeout = setTimeout(() => {
+        finish(new Error(`${providerLabel} sign-in timed out — please try again.`));
+      }, 5 * 60 * 1000);
+
+      activeOAuthFlow = { server, timeout, reject: (err) => finish(err) };
+
+      const state = `vfdesk_${safeProvider}_${port}_${nonce}`;
+      const finalUrl = authorizeUrlTemplate.replace('__VF_STATE__', encodeURIComponent(state));
+      shell.openExternal(finalUrl);
+    });
+  });
+}
+
 function renderCallbackHtml(success, errMsg = '') {
   const safeErr = String(errMsg || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -381,6 +570,7 @@ function createMainWindow() {
   mainWindow.on('close', () => {
     saveWindowState(mainWindow);
     cancelActiveAuthFlow('Window closed.');
+    cancelActiveOAuthFlow('Window closed.');
     if (btSelectCallback) {
       try { btSelectCallback(''); } catch {}
       btSelectCallback = null;
@@ -513,6 +703,15 @@ app.whenReady().then(() => {
     cancelActiveAuthFlow('Google sign-in cancelled.');
   });
 
+  // IPC: System-browser Strava & Intervals.icu OAuth
+  ipcMain.handle('vf-external-oauth', async (_event, opts) => {
+    return startSystemBrowserExternalOAuth(opts);
+  });
+
+  ipcMain.on('vf-external-oauth-cancel', () => {
+    cancelActiveOAuthFlow('Authorization cancelled.');
+  });
+
   // IPC: Offline retry & external links
   ipcMain.on('vf-retry-load', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -541,6 +740,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   cancelActiveAuthFlow('Application exiting.');
+  cancelActiveOAuthFlow('Application exiting.');
   if (wakeBlockerId != null && powerSaveBlocker.isStarted(wakeBlockerId)) {
     powerSaveBlocker.stop(wakeBlockerId);
   }

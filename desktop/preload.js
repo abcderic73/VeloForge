@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('veloforgeDesktop', {
   signInWithGoogle: () => ipcRenderer.invoke('vf-google-signin'),
   cancelGoogleSignIn: () => ipcRenderer.send('vf-google-signin-cancel'),
 
+  // System-browser Strava & Intervals.icu OAuth (returns { code } or { error })
+  startExternalOAuth: (opts) => ipcRenderer.invoke('vf-external-oauth', opts),
+  cancelExternalOAuth: () => ipcRenderer.send('vf-external-oauth-cancel'),
+
   // Utilities
   openExternal: (url) => ipcRenderer.send('vf-open-external', url),
   retryLoad: () => ipcRenderer.send('vf-retry-load'),

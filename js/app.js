@@ -183,33 +183,40 @@ class VeloForgeApp {
     this.views.ride.mount();
     this._updateChrome();
 
+    // Relay desktop OAuth callbacks (Strava / Intervals.icu) from system browser back to VeloForge Desktop
+    const relayedToDesktop = await this._handleDesktopOAuthRelay();
+
     // Complete Intervals.icu or Strava OAuth login if returning from authorization
     let didTriggerIntervalsSync = false;
-    const intervalsCb = await this.intervals.handleOAuthCallback();
-    if (intervalsCb.handled) {
-      this.navigate('settings');
-      if (intervalsCb.connected) {
-        this.toast(`Connected to Intervals.icu as ${this.intervals.athleteDisplayName}! Syncing your 7-day plan…`, 'success');
-        didTriggerIntervalsSync = true;
-        this.syncIntervalsPlan({ silent: false }).catch(() => {});
-      } else if (intervalsCb.cancelled) {
-        this.toast('Intervals.icu authorization cancelled.', 'info');
-      } else if (intervalsCb.error) {
-        this.toast(`Intervals.icu login failed: ${intervalsCb.error}`, 'error');
-      }
+    if (relayedToDesktop) {
+      this.navigate('home');
     } else {
-      const stravaCb = await this.strava.handleOAuthCallback();
-      if (stravaCb.handled) {
+      const intervalsCb = await this.intervals.handleOAuthCallback();
+      if (intervalsCb.handled) {
         this.navigate('settings');
-        if (stravaCb.connected) {
-          this.toast(`Connected to Strava as ${this.strava.athleteDisplayName}! Rides can now auto-upload on Save.`, 'success');
-        } else if (stravaCb.cancelled) {
-          this.toast('Strava authorization cancelled.', 'info');
-        } else if (stravaCb.error) {
-          this.toast(`Strava login failed: ${stravaCb.error}`, 'error');
+        if (intervalsCb.connected) {
+          this.toast(`Connected to Intervals.icu as ${this.intervals.athleteDisplayName}! Syncing your 7-day plan…`, 'success');
+          didTriggerIntervalsSync = true;
+          this.syncIntervalsPlan({ silent: false }).catch(() => {});
+        } else if (intervalsCb.cancelled) {
+          this.toast('Intervals.icu authorization cancelled.', 'info');
+        } else if (intervalsCb.error) {
+          this.toast(`Intervals.icu login failed: ${intervalsCb.error}`, 'error');
         }
       } else {
-        this.navigate('home');
+        const stravaCb = await this.strava.handleOAuthCallback();
+        if (stravaCb.handled) {
+          this.navigate('settings');
+          if (stravaCb.connected) {
+            this.toast(`Connected to Strava as ${this.strava.athleteDisplayName}! Rides can now auto-upload on Save.`, 'success');
+          } else if (stravaCb.cancelled) {
+            this.toast('Strava authorization cancelled.', 'info');
+          } else if (stravaCb.error) {
+            this.toast(`Strava login failed: ${stravaCb.error}`, 'error');
+          }
+        } else {
+          this.navigate('home');
+        }
       }
     }
 
@@ -343,6 +350,88 @@ class VeloForgeApp {
       if (this.currentView === 'ride') this.views.ride.render();
       else if (this.currentView === 'history') this.views.history.render();
     });
+  }
+
+  /**
+   * When VeloForge Desktop initiates Strava or Intervals.icu OAuth in the user's real browser,
+   * the provider redirects back to https://veloforge.xyz/?state=vfdesk_<provider>_<port>_<nonce>&code=...
+   * This relays the authorization code back to the local desktop listener on 127.0.0.1.
+   */
+  async _handleDesktopOAuthRelay() {
+    if (window.veloforgeDesktop?.isDesktop) return false;
+    const params = new URLSearchParams(window.location.search);
+    const state = params.get('state') || '';
+    const match = state.match(/^vfdesk_(strava|intervals)_(\d{4,5})_([a-f0-9]{16,128})$/i);
+    if (!match) return false;
+
+    const provider = match[1].toLowerCase();
+    const providerLabel = provider === 'intervals' ? 'Intervals.icu' : 'Strava';
+    const port = Number(match[2]);
+    const nonce = match[3];
+
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return false;
+
+    const code = params.get('code') || '';
+    const error = params.get('error_description') || params.get('error') || '';
+
+    // Clean OAuth params out of the browser URL right away
+    try {
+      const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+    } catch {}
+
+    const callbackUrl = `http://127.0.0.1:${port}/callback`;
+    const payload = { state: nonce, code, error };
+
+    let sentViaFetch = false;
+    try {
+      const res = await fetch(callbackUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      sentViaFetch = true;
+    } catch {
+      // Fallback for browsers/extensions that restrict localhost fetch from HTTPS
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = callbackUrl;
+      form.style.display = 'none';
+      for (const [k, v] of Object.entries(payload)) {
+        if (!v) continue;
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = k;
+        input.value = String(v);
+        form.appendChild(input);
+      }
+      document.body.appendChild(form);
+      form.submit();
+      return true;
+    }
+
+    if (sentViaFetch) {
+      const ok = Boolean(code && !error);
+      this.openModal({
+        title: ok ? `✅ ${providerLabel} Connected` : `${providerLabel} Sign-In Not Completed`,
+        bodyHtml: `
+          <p style="margin:0;font-size:14px;color:var(--text-1);line-height:1.55">
+            ${ok
+              ? `Your ${providerLabel} authorization has been sent back to <strong>VeloForge Desktop</strong>. You can close this browser tab.`
+              : `Authorization was not completed (${String(error).replace(/[&<>"']/g, '')}). Return to VeloForge Desktop to try again.`}
+          </p>
+        `,
+        footerButtons: [
+          { label: 'Close Tab', className: 'btn btn-primary', onClick: () => window.close() },
+        ],
+      });
+      if (ok) {
+        setTimeout(() => window.close(), 1200);
+      }
+    }
+
+    return true;
   }
 
   _initDesktopBridge() {

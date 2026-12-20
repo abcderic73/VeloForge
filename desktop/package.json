@@ -1,7 +1,7 @@
 {
   "name": "veloforge-desktop",
   "productName": "VeloForge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "VeloForge Desktop — Chromium-based BLE Smart Cycling Trainer Studio for Windows",
   "main": "main.js",
   "private": true,
