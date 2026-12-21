@@ -603,7 +603,29 @@ class VeloForgeApp {
 
     // Register offline Service Worker (works on https:// GitHub Pages and http://localhost)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch((err) => {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let swReloading = false;
+      let lastSwCheckAt = Date.now();
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || swReloading) return;
+        if (this.ride.active) {
+          this.toast('A new version of VeloForge is ready — refresh after saving your ride to update.', 'info');
+          return;
+        }
+        swReloading = true;
+        window.location.reload();
+      });
+
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).then((reg) => {
+        reg.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible' && !this.ride.active && Date.now() - lastSwCheckAt > 15 * 60 * 1000) {
+            lastSwCheckAt = Date.now();
+            reg.update().catch(() => {});
+          }
+        });
+      }).catch((err) => {
         console.warn('[PWA] Service Worker registration skipped:', err);
       });
     }
