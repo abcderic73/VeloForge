@@ -3,11 +3,6 @@ name: Build Windows Desktop Installer (.exe)
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/build-windows.yml'
     tags:
       - 'desktop-v*'
 

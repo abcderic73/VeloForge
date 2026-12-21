@@ -552,7 +552,7 @@ function isCyclingEvent(ev) {
   return CYCLING_TYPES.has(type);
 }
 
-function convertIntervalsEventToWorkout(ev, fallbackFtp = 250) {
+export function convertIntervalsEventToWorkout(ev, fallbackFtp = 250) {
   const scheduledDate = String(ev.start_date_local || '').slice(0, 10) || formatLocalDateYmd();
   const workoutFtp = Number(ev.workout_doc?.ftp) || fallbackFtp || 250;
   const name = String(ev.name || 'Planned Cycling Workout').trim();
