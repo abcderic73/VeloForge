@@ -4,7 +4,7 @@
 // online), falling back seamlessly to cached files when offline.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v29';
+const CACHE_NAME = 'veloforge-v30';
 
 const APP_ASSETS = [
   './',

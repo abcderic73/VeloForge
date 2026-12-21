@@ -597,9 +597,10 @@ class VeloForgeApp {
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const isAndroid = /Android/i.test(ua);
     const isMobileBrowser = (isIos || isAndroid) && !isDesktopApp && !isStandalonePwa;
+    const isMacBrowser = /Macintosh|Mac OS X/i.test(ua) && !isIos && !isDesktopApp && !isStandalonePwa;
     const isWindowsBrowser = /Windows/i.test(ua) && !isMobileBrowser && !isDesktopApp && !isStandalonePwa;
 
-    this._pwaInfo = { isDesktopApp, isStandalonePwa, isIos, isAndroid, isMobileBrowser, isWindowsBrowser };
+    this._pwaInfo = { isDesktopApp, isStandalonePwa, isIos, isAndroid, isMobileBrowser, isMacBrowser, isWindowsBrowser };
 
     // Register offline Service Worker (works on https:// GitHub Pages and http://localhost)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
@@ -651,6 +652,14 @@ class VeloForgeApp {
       badgeBrowser?.classList.remove('hidden');
       if (optBrowser && optWin) {
         dropdown.insertBefore(optBrowser, optWin);
+      }
+      if (isMacBrowser) {
+        const iconEl = document.getElementById('install-opt-browser-icon');
+        const labelEl = document.getElementById('install-opt-browser-label');
+        const subEl = document.getElementById('install-opt-browser-sub');
+        if (iconEl) iconEl.textContent = '💻';
+        if (labelEl) labelEl.textContent = 'Mac / Browser App';
+        if (subEl) subEl.textContent = 'Install via Chrome, Edge, or Brave on macOS';
       }
     }
 
@@ -722,6 +731,7 @@ class VeloForgeApp {
 
     const isIos = Boolean(this._pwaInfo?.isIos);
     const isAndroid = Boolean(this._pwaInfo?.isAndroid);
+    const isMac = Boolean(this._pwaInfo?.isMacBrowser);
     const bodyHtml = isIos
       ? `
         <div style="display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:var(--text-1);line-height:1.55">
@@ -750,21 +760,34 @@ class VeloForgeApp {
             </div>
           </div>
         `
-        : `
-          <div style="display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:var(--text-1);line-height:1.55">
-            <p style="margin:0">Install VeloForge as a standalone app right from Chrome, Edge, or Brave:</p>
-            <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px">
-              <li>Look for the <strong>Install VeloForge</strong> icon on the right side of your browser's address bar.</li>
-              <li>Or open the browser menu (<strong>⋮</strong>) → <strong>Cast, save, and share</strong> (or <strong>Apps</strong>) → <strong>Install VeloForge</strong>.</li>
-            </ol>
-            <div style="padding:10px 12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12px;color:var(--text-2)">
-              On Windows, you can also use the standalone <strong>Windows App (.exe)</strong> option from the Install App menu.
+        : isMac
+          ? `
+            <div style="display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:var(--text-1);line-height:1.55">
+              <p style="margin:0">Install VeloForge as a standalone Mac app using <strong>Chrome</strong>, <strong>Edge</strong>, or <strong>Brave</strong> (recommended for Bluetooth trainer support — macOS Safari does not support Web Bluetooth):</p>
+              <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px">
+                <li>Open <strong>veloforge.xyz</strong> in Chrome, Edge, or Brave.</li>
+                <li>Click the <strong>Install VeloForge</strong> icon on the right side of the address bar (or menu <strong>⋮</strong> → <strong>Cast, save, and share</strong> → <strong>Install VeloForge</strong>).</li>
+              </ol>
+              <div style="padding:10px 12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12px;color:var(--text-2)">
+                It will appear in your Applications folder and Dock just like a native Mac app and stay updated automatically.
+              </div>
             </div>
-          </div>
-        `;
+          `
+          : `
+            <div style="display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:var(--text-1);line-height:1.55">
+              <p style="margin:0">Install VeloForge as a standalone app right from Chrome, Edge, or Brave:</p>
+              <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px">
+                <li>Look for the <strong>Install VeloForge</strong> icon on the right side of your browser's address bar.</li>
+                <li>Or open the browser menu (<strong>⋮</strong>) → <strong>Cast, save, and share</strong> (or <strong>Apps</strong>) → <strong>Install VeloForge</strong>.</li>
+              </ol>
+              <div style="padding:10px 12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12px;color:var(--text-2)">
+                On Windows, you can also use the standalone <strong>Windows Desktop App (.exe)</strong> option from the Install App menu.
+              </div>
+            </div>
+          `;
 
     this.openModal({
-      title: isIos ? '📱 Install VeloForge on iPhone / iPad' : isAndroid ? '📱 Install VeloForge on Android' : '🌐 Install VeloForge Browser App',
+      title: isIos ? '📱 Install VeloForge on iPhone / iPad' : isAndroid ? '📱 Install VeloForge on Android' : isMac ? '💻 Install VeloForge on Mac' : '🌐 Install VeloForge Browser App',
       bodyHtml,
       footerButtons: [
         { label: 'Got It', className: 'btn btn-primary', onClick: () => this.closeModal() },
