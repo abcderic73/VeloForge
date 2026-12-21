@@ -74,12 +74,13 @@ class StorageDB {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const req = db.transaction('workouts', 'readonly').objectStore('workouts').getAll();
-      req.onsuccess = () => resolve(req.result || []);
+      req.onsuccess = () => resolve((req.result || []).filter((w) => w && !w.deleted));
       req.onerror = () => reject(req.error);
     });
   }
 
   async saveWorkout(workout) {
+    await this.clearCloudTombstone('workouts', workout?.id);
     return this.tx('workouts', 'readwrite', (store) => store.put(workout));
   }
 
@@ -93,7 +94,9 @@ class StorageDB {
     return new Promise((resolve, reject) => {
       const req = db.transaction('rides', 'readonly').objectStore('rides').getAll();
       req.onsuccess = () => {
-        const list = (req.result || []).sort((a, b) => b.startedAt - a.startedAt);
+        const list = (req.result || [])
+          .filter((r) => r && !r.deleted)
+          .sort((a, b) => b.startedAt - a.startedAt);
         resolve(list);
       };
       req.onerror = () => reject(req.error);
@@ -101,6 +104,7 @@ class StorageDB {
   }
 
   async saveRide(ride) {
+    await this.clearCloudTombstone('rides', ride?.id);
     return this.tx('rides', 'readwrite', (store) => store.put(ride));
   }
 
@@ -113,17 +117,82 @@ class StorageDB {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const req = db.transaction('routes', 'readonly').objectStore('routes').getAll();
-      req.onsuccess = () => resolve(req.result || []);
+      req.onsuccess = () => resolve((req.result || []).filter((rt) => rt && !rt.deleted));
       req.onerror = () => reject(req.error);
     });
   }
 
   async saveRoute(route) {
+    await this.clearCloudTombstone('routes', route?.id);
     return this.tx('routes', 'readwrite', (store) => store.put(route));
   }
 
   async deleteRoute(id) {
     return this.tx('routes', 'readwrite', (store) => store.delete(id));
+  }
+
+  // ---- Active Ride Autosave Draft (crash / reload recovery) ----
+  async getActiveRideDraft() {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction('settings', 'readonly').objectStore('settings').get('active_ride_draft');
+      req.onsuccess = () => resolve(req.result?.value || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async saveActiveRideDraft(draft) {
+    return this.tx('settings', 'readwrite', (store) =>
+      store.put({ key: 'active_ride_draft', value: draft })
+    );
+  }
+
+  async clearActiveRideDraft() {
+    return this.tx('settings', 'readwrite', (store) => store.delete('active_ride_draft'));
+  }
+
+  // ---- Cloud Sync Deletion Tombstones (prevents deleted items resurrecting across devices) ----
+  async getCloudTombstones() {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction('settings', 'readonly').objectStore('settings').get('cloud_tombstones');
+      req.onsuccess = () => {
+        const val = req.result?.value || {};
+        resolve({
+          workouts: { ...(val.workouts || {}) },
+          routes: { ...(val.routes || {}) },
+          rides: { ...(val.rides || {}) },
+        });
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async saveCloudTombstones(tombstones) {
+    const normalized = {
+      workouts: { ...(tombstones?.workouts || {}) },
+      routes: { ...(tombstones?.routes || {}) },
+      rides: { ...(tombstones?.rides || {}) },
+    };
+    return this.tx('settings', 'readwrite', (store) =>
+      store.put({ key: 'cloud_tombstones', value: normalized })
+    );
+  }
+
+  async recordCloudTombstone(collectionName, id, deletedAt = Date.now()) {
+    if (!id || !['workouts', 'routes', 'rides'].includes(collectionName)) return;
+    const current = await this.getCloudTombstones();
+    current[collectionName][id] = Math.max(Number(current[collectionName][id] || 0), Number(deletedAt) || Date.now());
+    await this.saveCloudTombstones(current);
+  }
+
+  async clearCloudTombstone(collectionName, id) {
+    if (!id || !['workouts', 'routes', 'rides'].includes(collectionName)) return;
+    const current = await this.getCloudTombstones();
+    if (Object.prototype.hasOwnProperty.call(current[collectionName], id)) {
+      delete current[collectionName][id];
+      await this.saveCloudTombstones(current);
+    }
   }
 
   // ---- Full Backup Export / Import ----

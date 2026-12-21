@@ -19,6 +19,8 @@ const {
   session,
   shell,
   powerSaveBlocker,
+  screen,
+  dialog,
 } = require('electron');
 
 const DEFAULT_APP_URL = 'https://veloforge.xyz';
@@ -73,18 +75,45 @@ function getWindowStatePath() {
   return path.join(app.getPath('userData'), 'window-state.json');
 }
 
+function isBoundsVisibleOnAnyDisplay(bounds) {
+  if (typeof bounds.x !== 'number' || typeof bounds.y !== 'number') return false;
+  try {
+    const displays = screen.getAllDisplays();
+    return displays.some((d) => {
+      const wa = d.workArea;
+      const overlapX = Math.min(bounds.x + bounds.width, wa.x + wa.width) - Math.max(bounds.x, wa.x);
+      const overlapY = Math.min(bounds.y + bounds.height, wa.y + wa.height) - Math.max(bounds.y, wa.y);
+      const titlebarVisible = bounds.y >= wa.y - 20 && bounds.y <= wa.y + wa.height - 60;
+      return overlapX >= 120 && overlapY >= 80 && titlebarVisible;
+    });
+  } catch {
+    return false;
+  }
+}
+
 function loadWindowState() {
   const defaults = { width: 1360, height: 860, maximized: false };
   try {
     const raw = fs.readFileSync(getWindowStatePath(), 'utf8');
     const parsed = JSON.parse(raw);
-    return {
-      width: Math.max(960, Number(parsed.width) || defaults.width),
-      height: Math.max(640, Number(parsed.height) || defaults.height),
-      x: typeof parsed.x === 'number' ? parsed.x : undefined,
-      y: typeof parsed.y === 'number' ? parsed.y : undefined,
-      maximized: Boolean(parsed.maximized),
-    };
+    let width = Math.max(960, Number(parsed.width) || defaults.width);
+    let height = Math.max(640, Number(parsed.height) || defaults.height);
+    let x = typeof parsed.x === 'number' ? parsed.x : undefined;
+    let y = typeof parsed.y === 'number' ? parsed.y : undefined;
+    const maximized = Boolean(parsed.maximized);
+
+    // Prevent reopening off-screen when an external monitor was unplugged
+    if (x !== undefined && y !== undefined && !isBoundsVisibleOnAnyDisplay({ x, y, width, height })) {
+      x = undefined;
+      y = undefined;
+      try {
+        const primary = screen.getPrimaryDisplay().workAreaSize;
+        width = Math.min(width, Math.max(960, primary.width));
+        height = Math.min(height, Math.max(640, primary.height));
+      } catch {}
+    }
+
+    return { width, height, x, y, maximized };
   } catch {
     return defaults;
   }
@@ -606,6 +635,22 @@ function createMainWindow() {
     if (errorCode === -3) return; // ERR_ABORTED (normal redirect / reload)
     if (validatedURL && validatedURL.startsWith('file:')) return;
     mainWindow.loadFile(path.join(__dirname, 'offline.html'));
+  });
+
+  // Confirm before closing or reloading when an active ride triggers beforeunload
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      buttons: ['Stay on Ride', 'Leave / Reload Anyway'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Ride in Progress',
+      message: 'You currently have an active ride recording.',
+      detail: 'Your progress is autosaved locally, or stay on this screen to keep riding without interruption.',
+    });
+    if (choice === 1) {
+      event.preventDefault();
+    }
   });
 
   // Helpful keyboard shortcuts (F11 fullscreen, F12 DevTools, Ctrl+R reload)

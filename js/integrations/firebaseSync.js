@@ -268,10 +268,16 @@ export class CloudSyncClient {
     this._markSynced();
   }
 
-  async deleteWorkout(id) {
+  async deleteWorkout(id, deletedAt = Date.now()) {
     if (!this.isSignedIn || !this._db || !id) return;
-    const { doc, deleteDoc } = this._sdk.fsMod;
-    await deleteDoc(doc(this._db, 'users', this.user.uid, 'workouts', sanitizeDocId(id)));
+    const { doc, setDoc } = this._sdk.fsMod;
+    const ts = Number(deletedAt) || Date.now();
+    await setDoc(doc(this._db, 'users', this.user.uid, 'workouts', sanitizeDocId(id)), {
+      id: String(id),
+      deleted: true,
+      deletedAt: ts,
+      updatedAt: ts,
+    });
     this._markSynced();
   }
 
@@ -283,10 +289,16 @@ export class CloudSyncClient {
     this._markSynced();
   }
 
-  async deleteRoute(id) {
+  async deleteRoute(id, deletedAt = Date.now()) {
     if (!this.isSignedIn || !this._db || !id) return;
-    const { doc, deleteDoc } = this._sdk.fsMod;
-    await deleteDoc(doc(this._db, 'users', this.user.uid, 'routes', sanitizeDocId(id)));
+    const { doc, setDoc } = this._sdk.fsMod;
+    const ts = Number(deletedAt) || Date.now();
+    await setDoc(doc(this._db, 'users', this.user.uid, 'routes', sanitizeDocId(id)), {
+      id: String(id),
+      deleted: true,
+      deletedAt: ts,
+      updatedAt: ts,
+    });
     this._markSynced();
   }
 
@@ -298,10 +310,16 @@ export class CloudSyncClient {
     this._markSynced();
   }
 
-  async deleteRide(id) {
+  async deleteRide(id, deletedAt = Date.now()) {
     if (!this.isSignedIn || !this._db || !id) return;
-    const { doc, deleteDoc } = this._sdk.fsMod;
-    await deleteDoc(doc(this._db, 'users', this.user.uid, 'rides', sanitizeDocId(id)));
+    const { doc, setDoc } = this._sdk.fsMod;
+    const ts = Number(deletedAt) || Date.now();
+    await setDoc(doc(this._db, 'users', this.user.uid, 'rides', sanitizeDocId(id)), {
+      id: String(id),
+      deleted: true,
+      deletedAt: ts,
+      updatedAt: ts,
+    });
     this._markSynced();
   }
 
@@ -333,8 +351,8 @@ export class CloudSyncClient {
     return ref.id;
   }
 
-  // ---- Full Two-Way Merge Sync (Settings + Workouts + Routes + Rides) ----
-  async syncAll({ localSettings, localWorkouts, localRoutes, localRides }) {
+  // ---- Full Two-Way Merge Sync (Settings + Workouts + Routes + Rides + Tombstones) ----
+  async syncAll({ localSettings, localWorkouts, localRoutes, localRides, localTombstones } = {}) {
     if (!this.isSignedIn || !this._db) return null;
     if (this.syncing) return null;
 
@@ -353,11 +371,21 @@ export class CloudSyncClient {
         getDocs(collection(this._db, 'users', uid, 'rides')),
       ]);
 
+      const mergedTombstones = {
+        workouts: { ...(localTombstones?.workouts || {}) },
+        routes: { ...(localTombstones?.routes || {}) },
+        rides: { ...(localTombstones?.rides || {}) },
+      };
+
       const result = {
         settingsToSaveLocal: null,
         workoutsToSaveLocal: [],
         routesToSaveLocal: [],
         ridesToSaveLocal: [],
+        workoutsToDeleteLocal: [],
+        routesToDeleteLocal: [],
+        ridesToDeleteLocal: [],
+        mergedTombstones,
         pushedCount: 0,
         pulledCount: 0,
       };
@@ -374,32 +402,89 @@ export class CloudSyncClient {
         result.pushedCount++;
       }
 
-      // Helper for collection union merge by item.id
-      const mergeCollection = async (localList, cloudSnap, pushFn, targetLocalArr) => {
-        const localMap = new Map((localList || []).map((item) => [item.id, item]));
+      const itemTs = (item) => Number(item?.updatedAt || item?.deletedAt || item?.stravaUploadedAt || item?.startedAt || 0);
+
+      // Helper for tombstone-aware two-way collection merge by item.id
+      const mergeCollection = async ({
+        localList,
+        cloudSnap,
+        tombMap,
+        pushFn,
+        deleteCloudFn,
+        targetLocalSave,
+        targetLocalDelete,
+      }) => {
+        const localMap = new Map((localList || []).filter((i) => i?.id && !i.deleted).map((item) => [item.id, item]));
         const cloudMap = new Map();
         cloudSnap.forEach((d) => {
           const data = d.data();
-          if (data?.id) cloudMap.set(data.id, data);
+          const id = data?.id || d.id;
+          if (id) cloudMap.set(id, { ...data, id });
         });
 
-        // Pull cloud items that are missing locally or newer in cloud
-        for (const [id, cItem] of cloudMap.entries()) {
-          const lItem = localMap.get(id);
-          const lUpd = Number(lItem?.updatedAt || lItem?.stravaUploadedAt || lItem?.startedAt || 0);
-          const cUpd = Number(cItem?.updatedAt || cItem?.stravaUploadedAt || cItem?.startedAt || 0);
-          if (!lItem || cUpd > lUpd) {
-            targetLocalArr.push(cItem);
-            result.pulledCount++;
-          }
-        }
+        const allIds = new Set([
+          ...localMap.keys(),
+          ...cloudMap.keys(),
+          ...Object.keys(tombMap),
+        ]);
 
-        // Push local items that are missing in cloud or newer locally
-        for (const [id, lItem] of localMap.entries()) {
-          const cItem = cloudMap.get(id);
-          const lUpd = Number(lItem?.updatedAt || lItem?.stravaUploadedAt || lItem?.startedAt || 0);
-          const cUpd = Number(cItem?.updatedAt || cItem?.stravaUploadedAt || cItem?.startedAt || 0);
-          if (!cItem || lUpd > cUpd) {
+        for (const id of allIds) {
+          const lItem = localMap.get(id) || null;
+          const cItem = cloudMap.get(id) || null;
+          const lTombTs = Number(tombMap[id] || 0);
+          const lUpd = lItem ? itemTs(lItem) : 0;
+          const cIsDeleted = Boolean(cItem?.deleted);
+          const cUpd = cItem ? itemTs(cItem) : 0;
+
+          // Case 1: Cloud has a tombstone (deleted on another device)
+          if (cIsDeleted) {
+            const effectiveDelTs = Math.max(cUpd, lTombTs);
+            if (lItem && lUpd > effectiveDelTs) {
+              // Local item was re-created/edited newer than the cloud tombstone -> revive in cloud
+              delete tombMap[id];
+              try {
+                await pushFn(lItem);
+                result.pushedCount++;
+              } catch (err) {
+                console.warn(`[CloudSync] Failed reviving item ${id}:`, err);
+              }
+            } else {
+              // Honor cloud deletion
+              tombMap[id] = effectiveDelTs || Date.now();
+              if (lItem) {
+                targetLocalDelete.push(id);
+                result.pulledCount++;
+              }
+            }
+            continue;
+          }
+
+          // Case 2: Local has a deletion tombstone (deleted locally while offline or online)
+          if (lTombTs > 0 && !lItem) {
+            if (cItem && cUpd > lTombTs) {
+              // Cloud item was updated/re-created more recently than our local delete -> pull it
+              delete tombMap[id];
+              targetLocalSave.push(cItem);
+              result.pulledCount++;
+            } else if (cItem) {
+              // Propagate local tombstone to cloud if cloud still holds the live doc
+              try {
+                await deleteCloudFn(id, lTombTs);
+                result.pushedCount++;
+              } catch (err) {
+                console.warn(`[CloudSync] Failed propagating delete for ${id}:`, err);
+              }
+            }
+            continue;
+          }
+
+          // Case 3: Both or either side has a live item (no deletion involved)
+          if (cItem && (!lItem || cUpd > lUpd)) {
+            delete tombMap[id];
+            targetLocalSave.push(cItem);
+            result.pulledCount++;
+          } else if (lItem && (!cItem || lUpd > cUpd)) {
+            delete tombMap[id];
             try {
               await pushFn(lItem);
               result.pushedCount++;
@@ -410,9 +495,35 @@ export class CloudSyncClient {
         }
       };
 
-      await mergeCollection(localWorkouts, workoutsSnap, (w) => this.pushWorkout(w), result.workoutsToSaveLocal);
-      await mergeCollection(localRoutes, routesSnap, (r) => this.pushRoute(r), result.routesToSaveLocal);
-      await mergeCollection(localRides, ridesSnap, (r) => this.pushRide(r), result.ridesToSaveLocal);
+      await mergeCollection({
+        localList: localWorkouts,
+        cloudSnap: workoutsSnap,
+        tombMap: mergedTombstones.workouts,
+        pushFn: (w) => this.pushWorkout(w),
+        deleteCloudFn: (id, ts) => this.deleteWorkout(id, ts),
+        targetLocalSave: result.workoutsToSaveLocal,
+        targetLocalDelete: result.workoutsToDeleteLocal,
+      });
+
+      await mergeCollection({
+        localList: localRoutes,
+        cloudSnap: routesSnap,
+        tombMap: mergedTombstones.routes,
+        pushFn: (r) => this.pushRoute(r),
+        deleteCloudFn: (id, ts) => this.deleteRoute(id, ts),
+        targetLocalSave: result.routesToSaveLocal,
+        targetLocalDelete: result.routesToDeleteLocal,
+      });
+
+      await mergeCollection({
+        localList: localRides,
+        cloudSnap: ridesSnap,
+        tombMap: mergedTombstones.rides,
+        pushFn: (r) => this.pushRide(r),
+        deleteCloudFn: (id, ts) => this.deleteRide(id, ts),
+        targetLocalSave: result.ridesToSaveLocal,
+        targetLocalDelete: result.ridesToDeleteLocal,
+      });
 
       this._markSynced();
       return result;

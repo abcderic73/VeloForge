@@ -117,6 +117,9 @@ class VeloForgeApp {
     this.rollingBuffer = [];
     this._recentPower = [];
     this._tickTimer = null;
+    this._tickWorker = null;
+    this._lastTickWallMs = null;
+    this._lastCheckpointSec = 0;
     this._deferredInstallPrompt = null;
     this._onModalClose = null;
 
@@ -228,8 +231,13 @@ class VeloForgeApp {
     // Initialize Firebase Auth & Cloud Sync in the background (non-blocking for offline PWA startup)
     this.cloud.init();
 
-    // 1Hz heartbeat loop for ride recording, workout engine, and rolling chart
-    this._tickTimer = setInterval(() => this._onSecondTick(), 1000);
+    // Check for an interrupted ride draft to offer crash/reload recovery
+    if (!relayedToDesktop) {
+      await this._checkForRecoverableRide();
+    }
+
+    // 1Hz background-tab-safe heartbeat loop for ride recording, workout engine, and rolling chart
+    this._startHeartbeat();
   }
 
   async reloadAllFromDb() {
@@ -349,6 +357,28 @@ class VeloForgeApp {
     window.addEventListener('resize', () => {
       if (this.currentView === 'ride') this.views.ride.render();
       else if (this.currentView === 'history') this.views.history.render();
+    });
+
+    // Guard against accidental refresh/tab close during an active ride & flush autosave draft
+    window.addEventListener('beforeunload', (e) => {
+      if (this.ride.active && this.ride.elapsedSec >= 5) {
+        this._checkpointActiveRide(true);
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+
+    // Checkpoint immediately on tab hide; snap clock up-to-date on return
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        if (this.ride.active && this.ride.elapsedSec >= 5) {
+          this._checkpointActiveRide(true);
+        }
+      } else if (document.visibilityState === 'visible') {
+        if (this.ride.active && !this.ride.paused) {
+          this._onSecondTick();
+        }
+      }
     });
   }
 
@@ -767,6 +797,145 @@ class VeloForgeApp {
     return count > 0 ? Math.round(sum / count) : Math.round(this.devices.telemetry.power || 0);
   }
 
+  _startHeartbeat() {
+    if (this._tickWorker) {
+      try { this._tickWorker.terminate(); } catch {}
+      this._tickWorker = null;
+    }
+    if (this._tickTimer) {
+      clearInterval(this._tickTimer);
+      this._tickTimer = null;
+    }
+
+    // Dedicated Web Worker avoids aggressive Chromium background-tab setInterval throttling
+    // when riders switch tabs to YouTube/Netflix while recording a workout.
+    try {
+      if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined') {
+        const workerSrc = 'setInterval(function(){ postMessage(1); }, 1000);';
+        const blobUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'application/javascript' }));
+        const worker = new Worker(blobUrl);
+        let revoked = false;
+        const revokeBlob = () => {
+          if (revoked) return;
+          revoked = true;
+          try { URL.revokeObjectURL(blobUrl); } catch {}
+        };
+        setTimeout(revokeBlob, 5000);
+        worker.onmessage = () => {
+          revokeBlob();
+          this._onSecondTick();
+        };
+        worker.onerror = () => {
+          revokeBlob();
+          try { worker.terminate(); } catch {}
+          this._tickWorker = null;
+          if (!this._tickTimer) {
+            this._tickTimer = setInterval(() => this._onSecondTick(), 1000);
+          }
+        };
+        this._tickWorker = worker;
+        return;
+      }
+    } catch {
+      // Fall back to standard window interval
+    }
+
+    this._tickTimer = setInterval(() => this._onSecondTick(), 1000);
+  }
+
+  _recordActiveSecond(tel, status) {
+    this.ride.elapsedSec += 1;
+
+    // Latch simulated flag if the Virtual Trainer Simulator is active at any point during the ride
+    if (
+      status.simulatorRunning ||
+      tel.powerSource === 'Simulator' ||
+      tel.hrSource === 'Simulator' ||
+      tel.cadenceSource === 'Simulator'
+    ) {
+      this.ride.usedSimulator = true;
+    }
+
+    let wState = null;
+    let rState = null;
+    const p = Math.max(0, Math.round(tel.power || 0));
+    const hr = Math.max(0, Math.round(tel.hr || 0));
+    const cad = Math.max(0, Math.round(tel.cadence || 0));
+    let spd = Math.max(0, tel.speedKmh || 0);
+
+    if (this.workoutEngine.hasWorkout) {
+      wState = this.workoutEngine.tickSecond();
+    } else if (this.routeEngine.hasRoute) {
+      const res = this.routeEngine.tickSecond(p);
+      if (res) {
+        spd = res.speedKmh;
+        rState = res.state;
+        this.lastRouteSpeedKmh = spd;
+      }
+    }
+
+    const stepMeters = spd / 3.6;
+    this.ride.distanceMeters += stepMeters;
+    if (rState) {
+      this.ride.elevationM = rState.elevationM;
+      this.ride.elevationGainM = this.routeEngine.elevationGainM;
+      this.ride.hasElevation = true;
+    } else if (this.devices.mode === 'sim') {
+      const gradePct = this.devices.gradePct || 0;
+      const deltaEle = stepMeters * Math.sin(Math.atan(gradePct / 100));
+      this.ride.elevationM += deltaEle;
+      if (deltaEle > 0) {
+        this.ride.elevationGainM += deltaEle;
+      }
+      if (Math.abs(gradePct) > 0 && stepMeters > 0) {
+        this.ride.hasElevation = true;
+      }
+    }
+    this.ride.powerSamples.push(p);
+    this.ride.sumPower += p;
+    if (p > this.ride.maxPower) this.ride.maxPower = p;
+    this.ride.kj += p / 1000;
+
+    if (hr > 0) {
+      this.ride.sumHr += hr;
+      this.ride.hrCount += 1;
+      if (hr > this.ride.maxHr) this.ride.maxHr = hr;
+    }
+    if (cad > 0) {
+      this.ride.sumCad += cad;
+      this.ride.cadCount += 1;
+    }
+
+    const n = this.ride.elapsedSec;
+    this.ride.avgPower = this.ride.sumPower / n;
+    this.ride.avgHr = this.ride.hrCount > 0 ? this.ride.sumHr / this.ride.hrCount : 0;
+    this.ride.avgCadence = this.ride.cadCount > 0 ? this.ride.sumCad / this.ride.cadCount : 0;
+    this.ride.avgSpeedKmh = n > 0 ? (this.ride.distanceMeters / n) * 3.6 : 0;
+    this.ride.np = computeNormalizedPower(this.ride.powerSamples);
+    this.ride.ifactor = computeIF(this.ride.np, this.settings.ftp);
+    this.ride.tss = computeTSS(n, this.ride.np, this.settings.ftp);
+
+    const sample = {
+      t: n,
+      p,
+      hr,
+      cad,
+      spd: Number(spd.toFixed(1)),
+      d: Number(this.ride.distanceMeters.toFixed(1)),
+      tgt: wState?.targetWatts || (this.devices.mode === 'erg' && !rState ? this.devices.targetPower : 0),
+    };
+    if (rState) {
+      sample.lat = Number(rState.lat.toFixed(6));
+      sample.lon = Number(rState.lon.toFixed(6));
+      sample.ele = rState.elevationM;
+      sample.grd = rState.roadGradePct;
+    } else if (this.devices.mode === 'sim' || this.ride.hasElevation) {
+      sample.ele = Number(this.ride.elevationM.toFixed(1));
+      sample.grd = this.devices.mode === 'sim' ? Number((this.devices.gradePct || 0).toFixed(1)) : 0;
+    }
+    this.ride.samples.push(sample);
+  }
+
   _onSecondTick() {
     const tel = this.devices.telemetry;
     const status = this.devices.getStatus();
@@ -783,100 +952,33 @@ class VeloForgeApp {
       }
     }
 
-    // Active ride recording
+    // Active ride recording with wall-clock drift compensation
     if (this.ride.active && !this.ride.paused) {
-      this.ride.elapsedSec += 1;
-
-      // Latch simulated flag if the Virtual Trainer Simulator is active at any point during the ride
-      if (
-        status.simulatorRunning ||
-        tel.powerSource === 'Simulator' ||
-        tel.hrSource === 'Simulator' ||
-        tel.cadenceSource === 'Simulator'
-      ) {
-        this.ride.usedSimulator = true;
+      const now = Date.now();
+      if (!this._lastTickWallMs) {
+        this._lastTickWallMs = now - 1000;
       }
+      let deltaSec = Math.floor((now - this._lastTickWallMs) / 1000);
+      if (deltaSec > 0) {
+        if (deltaSec > 60) {
+          // System likely slept/hibernated — advance 1s instead of fabricating ghost data
+          deltaSec = 1;
+          this._lastTickWallMs = now;
+        } else {
+          this._lastTickWallMs += deltaSec * 1000;
+        }
 
-      let wState = null;
-      let rState = null;
-      const p = Math.max(0, Math.round(tel.power || 0));
-      const hr = Math.max(0, Math.round(tel.hr || 0));
-      const cad = Math.max(0, Math.round(tel.cadence || 0));
-      let spd = Math.max(0, tel.speedKmh || 0);
+        for (let step = 0; step < deltaSec; step++) {
+          this._recordActiveSecond(tel, status);
+        }
 
-      if (this.workoutEngine.hasWorkout) {
-        wState = this.workoutEngine.tickSecond();
-      } else if (this.routeEngine.hasRoute) {
-        const res = this.routeEngine.tickSecond(p);
-        if (res) {
-          spd = res.speedKmh;
-          rState = res.state;
-          this.lastRouteSpeedKmh = spd;
+        this._updateRecordingBadge();
+
+        // Periodic crash/reload recovery checkpoint every 15 seconds
+        if (this.ride.elapsedSec >= 5 && this.ride.elapsedSec - this._lastCheckpointSec >= 15) {
+          this._checkpointActiveRide();
         }
       }
-
-      const stepMeters = spd / 3.6;
-      this.ride.distanceMeters += stepMeters;
-      if (rState) {
-        this.ride.elevationM = rState.elevationM;
-        this.ride.elevationGainM = this.routeEngine.elevationGainM;
-        this.ride.hasElevation = true;
-      } else if (this.devices.mode === 'sim') {
-        const gradePct = this.devices.gradePct || 0;
-        const deltaEle = stepMeters * Math.sin(Math.atan(gradePct / 100));
-        this.ride.elevationM += deltaEle;
-        if (deltaEle > 0) {
-          this.ride.elevationGainM += deltaEle;
-        }
-        if (Math.abs(gradePct) > 0 && stepMeters > 0) {
-          this.ride.hasElevation = true;
-        }
-      }
-      this.ride.powerSamples.push(p);
-      this.ride.sumPower += p;
-      if (p > this.ride.maxPower) this.ride.maxPower = p;
-      this.ride.kj += p / 1000;
-
-      if (hr > 0) {
-        this.ride.sumHr += hr;
-        this.ride.hrCount += 1;
-        if (hr > this.ride.maxHr) this.ride.maxHr = hr;
-      }
-      if (cad > 0) {
-        this.ride.sumCad += cad;
-        this.ride.cadCount += 1;
-      }
-
-      const n = this.ride.elapsedSec;
-      this.ride.avgPower = this.ride.sumPower / n;
-      this.ride.avgHr = this.ride.hrCount > 0 ? this.ride.sumHr / this.ride.hrCount : 0;
-      this.ride.avgCadence = this.ride.cadCount > 0 ? this.ride.sumCad / this.ride.cadCount : 0;
-      this.ride.avgSpeedKmh = n > 0 ? (this.ride.distanceMeters / n) * 3.6 : 0;
-      this.ride.np = computeNormalizedPower(this.ride.powerSamples);
-      this.ride.ifactor = computeIF(this.ride.np, this.settings.ftp);
-      this.ride.tss = computeTSS(n, this.ride.np, this.settings.ftp);
-
-      const sample = {
-        t: n,
-        p,
-        hr,
-        cad,
-        spd: Number(spd.toFixed(1)),
-        d: Number(this.ride.distanceMeters.toFixed(1)),
-        tgt: wState?.targetWatts || (this.devices.mode === 'erg' && !rState ? this.devices.targetPower : 0),
-      };
-      if (rState) {
-        sample.lat = Number(rState.lat.toFixed(6));
-        sample.lon = Number(rState.lon.toFixed(6));
-        sample.ele = rState.elevationM;
-        sample.grd = rState.roadGradePct;
-      } else if (this.devices.mode === 'sim' || this.ride.hasElevation) {
-        sample.ele = Number(this.ride.elevationM.toFixed(1));
-        sample.grd = this.devices.mode === 'sim' ? Number((this.devices.gradePct || 0).toFixed(1)) : 0;
-      }
-      this.ride.samples.push(sample);
-
-      this._updateRecordingBadge();
     }
 
     if (this.currentView === 'ride') {
@@ -886,6 +988,228 @@ class VeloForgeApp {
     } else if (this.currentView === 'sensors') {
       this.views.sensors.updateLive();
     }
+  }
+
+  _buildActiveRideDraft() {
+    const r = this.ride;
+    const defaultTitle = this.routeEngine.hasRoute
+      ? this.routeEngine.route.name
+      : this.workoutEngine.hasWorkout
+        ? this.workoutEngine.workout.name
+        : 'Indoor Free Ride';
+
+    // Omit powerSamples (reconstructed from samples[].p on restore) to halve draft size
+    const { powerSamples: _omit, ...rideSnapshot } = r;
+
+    const draft = {
+      version: 1,
+      savedAt: Date.now(),
+      defaultTitle,
+      ftpUsed: this.settings.ftp || 250,
+      ride: rideSnapshot,
+      workoutState: null,
+      routeState: null,
+    };
+
+    if (this.workoutEngine.hasWorkout) {
+      draft.workoutState = {
+        workout: this.workoutEngine.workout,
+        elapsedSec: this.workoutEngine.elapsedSec,
+        biasPct: this.workoutEngine.biasPct,
+        ergEnabled: this.workoutEngine.ergEnabled,
+      };
+    } else if (this.routeEngine.hasRoute) {
+      const rt = this.routeEngine.route;
+      draft.routeState = {
+        routeId: rt.id,
+        route: rt.builtin ? null : rt,
+        distanceM: this.routeEngine.distanceM,
+        elevationGainM: this.routeEngine.elevationGainM,
+        currentSpeedMps: this.routeEngine.currentSpeedMps,
+        trainerDifficultyPct: this.routeEngine.trainerDifficultyPct,
+        loopRoute: this.routeEngine.loopRoute,
+        gearboxPreset: this.routeEngine.gearbox.presetId,
+        seqIndex: this.routeEngine.gearbox.seqIndex,
+        frontIndex: this.routeEngine.gearbox.frontIndex,
+        rearIndex: this.routeEngine.gearbox.rearIndex,
+      };
+    }
+
+    return draft;
+  }
+
+  _checkpointActiveRide(force = false) {
+    if (!this.ride.active || this.ride.elapsedSec < 5) return;
+    if (!force && this.ride.elapsedSec - this._lastCheckpointSec < 15) return;
+    this._lastCheckpointSec = this.ride.elapsedSec;
+    const draft = this._buildActiveRideDraft();
+    db.saveActiveRideDraft(draft).catch((err) => {
+      console.warn('[Recovery] Active ride checkpoint failed:', err);
+    });
+  }
+
+  async _checkForRecoverableRide() {
+    if (this.ride.active) return;
+    let draft = null;
+    try {
+      draft = await db.getActiveRideDraft();
+    } catch {
+      return;
+    }
+    if (!draft?.ride || (draft.ride.elapsedSec || 0) < 5) {
+      if (draft) db.clearActiveRideDraft().catch(() => {});
+      return;
+    }
+
+    const r = draft.ride;
+    const title = draft.defaultTitle || 'Unfinished Ride';
+    const savedWhen = draft.savedAt ? new Date(draft.savedAt).toLocaleString() : 'recently';
+    const escHtml = (s = '') =>
+      String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    this.openModal({
+      title: '🛟 Recover Unfinished Ride',
+      bodyHtml: `
+        <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-1);line-height:1.5">
+          VeloForge found an autosaved ride (<strong>${escHtml(title)}</strong>) from <strong>${escHtml(savedWhen)}</strong> that wasn't finished.
+        </p>
+        <div class="metrics-strip" style="grid-template-columns:repeat(3,1fr)">
+          <div class="mini-stat"><div class="mini-stat-label">Duration</div><div class="mini-stat-value">${formatDuration(r.elapsedSec)}</div></div>
+          <div class="mini-stat"><div class="mini-stat-label">Avg / NP</div><div class="mini-stat-value">${Math.round(r.avgPower || 0)} / ${Math.round(r.np || 0)}W</div></div>
+          <div class="mini-stat"><div class="mini-stat-label">TSS</div><div class="mini-stat-value">${Math.round(r.tss || 0)}</div></div>
+        </div>
+        <p style="margin:12px 0 0;font-size:12px;color:var(--text-2);line-height:1.45">
+          Choose <strong>Resume Ride</strong> to pick up right where you left off (paused until you're ready), or <strong>Save to History</strong> to keep what was recorded.
+        </p>
+      `,
+      footerButtons: [
+        {
+          label: 'Discard',
+          className: 'btn btn-danger',
+          onClick: async () => {
+            await db.clearActiveRideDraft().catch(() => {});
+            this.closeModal();
+            this.toast('Discarded unfinished ride draft.', 'info');
+          },
+        },
+        {
+          label: '💾 Save to History',
+          className: 'btn btn-ghost',
+          onClick: async () => {
+            this.closeModal();
+            await this._saveDraftToHistory(draft);
+          },
+        },
+        {
+          label: '▶ Resume Ride',
+          className: 'btn btn-success',
+          onClick: () => {
+            this.closeModal();
+            this._restoreRideDraft(draft);
+          },
+        },
+      ],
+    });
+  }
+
+  _restoreRideDraft(draft) {
+    const samples = Array.isArray(draft.ride?.samples) ? draft.ride.samples : [];
+    this.ride = {
+      ...createEmptyRide(),
+      ...draft.ride,
+      active: true,
+      paused: true,
+      samples,
+      powerSamples: samples.map((s) => Number(s.p) || 0),
+    };
+    this._lastTickWallMs = null;
+    this._lastCheckpointSec = this.ride.elapsedSec || 0;
+    this.lastRouteSpeedKmh = null;
+
+    this.workoutEngine.clear();
+    this.routeEngine.clear();
+
+    if (draft.workoutState?.workout) {
+      this.workoutEngine.load(draft.workoutState.workout);
+      this.workoutEngine.elapsedSec = Math.max(
+        0,
+        Math.min(Number(draft.workoutState.elapsedSec) || 0, this.workoutEngine.totalDuration)
+      );
+      this.workoutEngine.biasPct = draft.workoutState.biasPct || 100;
+      this.workoutEngine.ergEnabled = draft.workoutState.ergEnabled !== false;
+      this.devices.mode = this.workoutEngine.ergEnabled ? 'erg' : this.devices.mode;
+    } else if (draft.routeState) {
+      const rs = draft.routeState;
+      const route = this.getAllRoutes().find((rt) => rt.id === rs.routeId) || rs.route || null;
+      if (route) {
+        this.routeEngine.load(route, {
+          gearboxPreset: rs.gearboxPreset || this.settings.virtualGearPreset || 'zwift-24',
+          trainerDifficultyPct: rs.trainerDifficultyPct ?? this.settings.trainerDifficultyPct ?? 50,
+        });
+        this.routeEngine.distanceM = Math.max(0, Math.min(Number(rs.distanceM) || 0, route.totalDistanceM));
+        this.routeEngine.elevationGainM = Number(rs.elevationGainM) || 0;
+        this.routeEngine.currentSpeedMps = Number(rs.currentSpeedMps) || 0;
+        this.routeEngine.loopRoute = Boolean(rs.loopRoute);
+        this.routeEngine._lastElevationM = this.routeEngine.sampleAt(this.routeEngine.distanceM)?.ele ?? null;
+
+        const gb = this.routeEngine.gearbox;
+        if (gb.preset.style === 'sequential' && typeof rs.seqIndex === 'number') {
+          gb.seqIndex = Math.max(0, Math.min(gb.preset.ratios.length - 1, rs.seqIndex));
+        } else if (gb.preset.style === 'sram') {
+          if (typeof rs.frontIndex === 'number') {
+            gb.frontIndex = Math.max(0, Math.min(gb.preset.chainrings.length - 1, rs.frontIndex));
+          }
+          if (typeof rs.rearIndex === 'number') {
+            gb.rearIndex = Math.max(0, Math.min(gb.preset.cassette.length - 1, rs.rearIndex));
+          }
+        }
+        this.devices.mode = 'sim';
+      }
+    }
+
+    this._updateRecordingBadge();
+    this.navigate('ride');
+    this.toast('Recovered unfinished ride (paused) — pair sensors and click Resume when ready.', 'success');
+  }
+
+  async _saveDraftToHistory(draft) {
+    const r = draft.ride || {};
+    const workout = draft.workoutState?.workout || null;
+    const saved = {
+      id: `ride-${r.startedAt || Date.now()}`,
+      title: draft.defaultTitle || 'Recovered Ride',
+      startedAt: r.startedAt || draft.savedAt || Date.now(),
+      durationSec: Math.max(1, r.elapsedSec || (r.samples?.length || 1)),
+      distanceMeters: Number((r.distanceMeters || 0).toFixed(1)),
+      avgPower: Math.round(r.avgPower || 0),
+      maxPower: Math.round(r.maxPower || 0),
+      np: Math.round(r.np || 0),
+      ifactor: Number((r.ifactor || 0).toFixed(2)),
+      tss: Math.round(r.tss || 0),
+      kj: Math.round(r.kj || 0),
+      avgHr: Math.round(r.avgHr || 0),
+      maxHr: Math.round(r.maxHr || 0),
+      avgCadence: Math.round(r.avgCadence || 0),
+      avgSpeedKmh: Number((r.avgSpeedKmh || 0).toFixed(1)),
+      ftpUsed: draft.ftpUsed || this.settings.ftp,
+      workoutId: workout?.id || null,
+      intervalsEventId: workout?.source === 'intervals' ? (workout.externalId || null) : null,
+      routeId: draft.routeState?.routeId || null,
+      elevationGainM: Math.round(r.elevationGainM || 0),
+      simulated: Boolean(r.usedSimulator),
+      updatedAt: Date.now(),
+      samples: Array.isArray(r.samples) ? r.samples : [],
+    };
+
+    await db.saveRide(saved);
+    await db.clearActiveRideDraft().catch(() => {});
+    this.rides = await db.getRides();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushRide(saved).catch((err) => console.warn('[CloudSync] Recovered ride push failed:', err));
+    }
+    this.views.history.selectedRideId = saved.id;
+    this.navigate('history');
+    this.toast(`Saved recovered ride "${saved.title}" to Ride History!`, 'success');
   }
 
   // ---- Ride Controls ----
@@ -900,6 +1224,8 @@ class VeloForgeApp {
       this.ride.paused = false;
       this.ride.startedAt = Date.now();
       this.ride.usedSimulator = Boolean(this.devices.simulator.running);
+      this._lastTickWallMs = Date.now();
+      this._lastCheckpointSec = 0;
       this.lastRouteSpeedKmh = null;
       if (this.routeEngine.hasRoute) {
         this.devices.mode = 'sim';
@@ -917,6 +1243,7 @@ class VeloForgeApp {
       this.toast('Ride started!', 'success');
     } else if (this.ride.paused) {
       this.ride.paused = false;
+      this._lastTickWallMs = Date.now();
       if (this.routeEngine.hasRoute) {
         this.routeEngine.dispatchEffectiveGrade(true);
       } else if (this.workoutEngine.hasWorkout && this.devices.mode === 'erg') {
@@ -936,12 +1263,16 @@ class VeloForgeApp {
   pauseRide() {
     if (!this.ride.active) return;
     this.ride.paused = true;
+    this._lastTickWallMs = null;
+    this._checkpointActiveRide(true);
     this._updateRecordingBadge();
     this.views.ride.render();
   }
 
   promptFinishRide() {
     this.ride.paused = true;
+    this._lastTickWallMs = null;
+    this._checkpointActiveRide(true);
     this._updateRecordingBadge();
     this.views.ride.render();
 
@@ -1062,6 +1393,7 @@ class VeloForgeApp {
     };
 
     await db.saveRide(saved);
+    await db.clearActiveRideDraft().catch(() => {});
     this.rides = await db.getRides();
     if (this.cloud.isSignedIn) {
       this.cloud.pushRide(saved).catch((err) => console.warn('[CloudSync] Ride push failed:', err));
@@ -1270,19 +1602,9 @@ class VeloForgeApp {
   _resetRideState() {
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
-    this.strava = new StravaClient();
-    this.intervals = new IntervalsClient();
-    this.intervalsPlan = this.intervals.cachedPlan;
-    this.intervalsSyncing = false;
-    this.intervalsSyncError = null;
-    this._lastSyncedUid = null;
-    this.cloud = new CloudSyncClient({
-      onAuthChange: (user) => this._onCloudAuthChange(user),
-      onSyncStateChange: () => {
-        this._updateAccountChrome();
-        if (this.currentView === 'settings') this.views.settings.render();
-      },
-    });
+    this._lastTickWallMs = null;
+    this._lastCheckpointSec = 0;
+    db.clearActiveRideDraft().catch(() => {});
     if (this.workoutEngine.hasWorkout) {
       this.workoutEngine.load(this.workoutEngine.workout);
     }
@@ -1355,10 +1677,12 @@ class VeloForgeApp {
   }
 
   async deleteCustomWorkout(id) {
+    const deletedAt = Date.now();
     await db.deleteWorkout(id);
+    await db.recordCloudTombstone('workouts', id, deletedAt);
     this.customWorkouts = await db.getWorkouts();
     if (this.cloud.isSignedIn) {
-      this.cloud.deleteWorkout(id).catch((err) => console.warn('[CloudSync] Workout delete failed:', err));
+      this.cloud.deleteWorkout(id, deletedAt).catch((err) => console.warn('[CloudSync] Workout delete failed:', err));
     }
     this.toast('Workout deleted.', 'info');
   }
@@ -1395,13 +1719,15 @@ class VeloForgeApp {
   }
 
   async deleteCustomRoute(id) {
+    const deletedAt = Date.now();
     await db.deleteRoute(id);
+    await db.recordCloudTombstone('routes', id, deletedAt);
     this.customRoutes = await db.getRoutes();
     if (this.routeEngine.route?.id === id) {
       this.routeEngine.clear();
     }
     if (this.cloud.isSignedIn) {
-      this.cloud.deleteRoute(id).catch((err) => console.warn('[CloudSync] Route delete failed:', err));
+      this.cloud.deleteRoute(id, deletedAt).catch((err) => console.warn('[CloudSync] Route delete failed:', err));
     }
     this.toast('Route deleted.', 'info');
   }
@@ -1561,10 +1887,12 @@ class VeloForgeApp {
   }
 
   async deleteRide(id) {
+    const deletedAt = Date.now();
     await db.deleteRide(id);
+    await db.recordCloudTombstone('rides', id, deletedAt);
     this.rides = await db.getRides();
     if (this.cloud.isSignedIn) {
-      this.cloud.deleteRide(id).catch((err) => console.warn('[CloudSync] Ride delete failed:', err));
+      this.cloud.deleteRide(id, deletedAt).catch((err) => console.warn('[CloudSync] Ride delete failed:', err));
     }
     this.toast('Ride deleted from history.', 'info');
   }
@@ -1639,11 +1967,13 @@ class VeloForgeApp {
   async syncWithCloud({ silent = false } = {}) {
     if (!this.cloud.isSignedIn) return;
     try {
+      const localTombstones = await db.getCloudTombstones();
       const res = await this.cloud.syncAll({
         localSettings: this.settings,
         localWorkouts: this.customWorkouts,
         localRoutes: this.customRoutes,
         localRides: this.rides,
+        localTombstones,
       });
       if (!res) return;
 
@@ -1653,6 +1983,14 @@ class VeloForgeApp {
       for (const w of res.workoutsToSaveLocal) await db.saveWorkout(w);
       for (const r of res.routesToSaveLocal) await db.saveRoute(r);
       for (const ride of res.ridesToSaveLocal) await db.saveRide(ride);
+
+      for (const id of res.workoutsToDeleteLocal || []) await db.deleteWorkout(id);
+      for (const id of res.routesToDeleteLocal || []) await db.deleteRoute(id);
+      for (const id of res.ridesToDeleteLocal || []) await db.deleteRide(id);
+
+      if (res.mergedTombstones) {
+        await db.saveCloudTombstones(res.mergedTombstones);
+      }
 
       if (res.pulledCount > 0) {
         await this.reloadAllFromDb();
