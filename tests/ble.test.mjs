@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { FTMSDriver } from '../js/ble/ftms.js';
 import { HeartRateDriver, CyclingPowerDriver, CSCDriver } from '../js/ble/sensors.js';
 import { ZwiftControllerDriver } from '../js/ble/zwiftController.js';
+import { BleAutoReconnector } from '../js/ble/reconnect.js';
+import { DeviceManager } from '../js/ble/deviceManager.js';
 
 function makeDataView(bytes) {
   const arr = new Uint8Array(bytes);
@@ -151,5 +153,103 @@ describe('ZwiftControllerDriver (Click v1 & v2)', () => {
     ctrl._handleAsyncPacket(makeDataView([0x37, 0x08, 0x01, 0x10, 0x00]));
 
     assert.deepEqual(events.map((e) => e.action), ['shiftUp', 'shiftDown']);
+  });
+});
+
+describe('DeviceManager Bridged Click Deduplication & Custom Button Mapping', () => {
+  it('deduplicates simultaneous bridged pod packets and applies user button overrides', () => {
+    const received = [];
+    const dm = new DeviceManager({
+      getSettings: () => ({
+        controllerButtonMap: {
+          LEFT: 'frontRing',
+          B: 'shiftDown',
+          Z: 'none',
+        },
+      }),
+      onButtonAction: (ev) => received.push(ev),
+    });
+
+    // Simulate real Zwift Click v2 dual-pod bridge: CLICK-1 and CLICK-2 both emit B 4ms apart
+    dm._handleControllerButton({ buttonName: 'B', action: 'shiftDown', label: 'CLICK-1' }, 1000);
+    dm._handleControllerButton({ buttonName: 'B', action: 'shiftDown', label: 'CLICK-2' }, 1004);
+    // Deliberate second tap 200ms later should register cleanly
+    dm._handleControllerButton({ buttonName: 'B', action: 'shiftDown', label: 'CLICK-1' }, 1205);
+    // Custom mappings on LEFT and Z
+    dm._handleControllerButton({ buttonName: 'LEFT', action: 'shiftDown', label: 'CLICK-2' }, 1300);
+    dm._handleControllerButton({ buttonName: 'Z', action: 'pause', label: 'CLICK-1' }, 1400);
+
+    assert.equal(received.length, 4);
+    assert.deepEqual(
+      received.map((r) => [r.buttonName, r.action]),
+      [
+        ['B', 'shiftDown'],
+        ['B', 'shiftDown'],
+        ['LEFT', 'frontRing'],
+        ['Z', 'none'],
+      ]
+    );
+  });
+});
+
+describe('BleAutoReconnector', () => {
+  it('retries failed reconnect attempts and fires onSuccess once connected', async () => {
+    let calls = 0;
+    let succeeded = false;
+    let gaveUp = false;
+
+    await new Promise((resolve, reject) => {
+      const rec = new BleAutoReconnector({
+        label: 'TEST',
+        delaysMs: [5, 5, 5],
+        attemptConnect: async () => {
+          calls += 1;
+          if (calls < 2) throw new Error('temporary failure');
+        },
+        onSuccess: () => {
+          succeeded = true;
+          resolve();
+        },
+        onGiveUp: () => {
+          gaveUp = true;
+          reject(new Error('Should not give up'));
+        },
+      });
+      rec.start();
+    });
+
+    assert.equal(calls, 2);
+    assert.equal(succeeded, true);
+    assert.equal(gaveUp, false);
+  });
+
+  it('gives up cleanly after exhausting retries and supports manual cancel', async () => {
+    let gaveUp = false;
+    await new Promise((resolve) => {
+      const rec = new BleAutoReconnector({
+        label: 'TEST',
+        delaysMs: [5, 5],
+        attemptConnect: async () => { throw new Error('offline'); },
+        onGiveUp: () => {
+          gaveUp = true;
+          resolve();
+        },
+      });
+      rec.start();
+    });
+    assert.equal(gaveUp, true);
+
+    // Cancelling stops pending timers cleanly
+    let called = false;
+    const rec2 = new BleAutoReconnector({
+      label: 'TEST-CANCEL',
+      delaysMs: [20],
+      attemptConnect: async () => { called = true; },
+    });
+    rec2.start();
+    rec2.cancel();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(called, false);
+    assert.equal(rec2.active, false);
   });
 });

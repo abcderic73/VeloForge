@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { BLE_UUIDS } from '../config.js';
+import { BleAutoReconnector } from './reconnect.js';
 
 function toHex(dv) {
   const arr = [];
@@ -17,22 +18,39 @@ function toHex(dv) {
 
 // ---- Heart Rate Monitor ----
 export class HeartRateDriver {
-  constructor({ onData, onDisconnect, onLog } = {}) {
+  constructor({ onData, onDisconnect, onReconnecting, onReconnect, onLog } = {}) {
     this.device = null;
     this.server = null;
     this.service = null;
     this.characteristic = null; // MUST retain strong ref so Chrome GC never stops notifications
     this.connected = false;
+    this.reconnecting = false;
+    this._manualDisconnect = false;
     this.packetCount = 0;
     this.onData = onData || (() => {});
     this.onDisconnect = onDisconnect || (() => {});
+    this.onReconnecting = onReconnecting || (() => {});
+    this.onReconnect = onReconnect || (() => {});
     this.onLog = onLog || (() => {});
-    this._onDisconnectedBound = () => {
-      this.connected = false;
-      this.onLog('[HR] GATT disconnected');
-      this.onDisconnect();
-    };
+    this._onDisconnectedBound = () => this._handleDisconnect();
     this._onCharBound = (e) => this._parse(e.target.value);
+    this._reconnector = new BleAutoReconnector({
+      label: 'HR',
+      attemptConnect: () => this._setupGatt(this.device),
+      onAttempt: (info) => {
+        this.reconnecting = true;
+        this.onReconnecting(info);
+      },
+      onSuccess: () => {
+        this.reconnecting = false;
+        this.onReconnect();
+      },
+      onGiveUp: () => {
+        this.reconnecting = false;
+        this.onDisconnect();
+      },
+      onLog: (msg) => this.onLog(msg),
+    });
   }
 
   get name() {
@@ -46,6 +64,8 @@ export class HeartRateDriver {
 
     // Clean up any previous handle
     if (this.device) this.disconnect();
+    this._manualDisconnect = false;
+    this._reconnector.cancel();
 
     this.onLog('[HR] Opening Bluetooth device picker (service 0x180D)...');
     const device = await navigator.bluetooth.requestDevice({
@@ -56,7 +76,12 @@ export class HeartRateDriver {
     this.device = device;
     this.packetCount = 0;
     this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
+    await this._setupGatt(device);
+    return this.name;
+  }
 
+  async _setupGatt(device) {
+    if (!device) throw new Error('No Bluetooth device handle.');
     this.onLog(`[HR] Selected "${device.name || device.id}". Connecting GATT...`);
     this.server = await device.gatt.connect();
     this.onLog('[HR] GATT connected. Discovering Heart Rate service (0x180D)...');
@@ -71,12 +96,15 @@ export class HeartRateDriver {
     this.onLog('[HR] Subscribing to HR Measurement notifications (0x2A37)...');
     await this.characteristic.startNotifications();
     this.connected = true;
+    this.reconnecting = false;
     this.onLog('[HR] Subscribed! Waiting for heartbeat packets from strap...');
-    return this.name;
   }
 
   disconnect() {
+    this._manualDisconnect = true;
+    this._reconnector.cancel();
     this.connected = false;
+    this.reconnecting = false;
     if (this.characteristic) {
       try {
         this.characteristic.removeEventListener('characteristicvaluechanged', this._onCharBound);
@@ -93,6 +121,17 @@ export class HeartRateDriver {
     this.service = null;
     this.server = null;
     this.device = null;
+  }
+
+  _handleDisconnect() {
+    this.connected = false;
+    this.onLog('[HR] GATT disconnected');
+    if (!this._manualDisconnect && this.device) {
+      this._reconnector.start();
+      return;
+    }
+    this.reconnecting = false;
+    this.onDisconnect();
   }
 
   _parse(dv) {
@@ -124,26 +163,43 @@ export class HeartRateDriver {
 
 // ---- Standalone Cycling Power Meter ----
 export class CyclingPowerDriver {
-  constructor({ onData, onDisconnect, onLog } = {}) {
+  constructor({ onData, onDisconnect, onReconnecting, onReconnect, onLog } = {}) {
     this.device = null;
     this.server = null;
     this.service = null;
     this.characteristic = null; // Retain strong reference
     this.connected = false;
+    this.reconnecting = false;
+    this._manualDisconnect = false;
     this.packetCount = 0;
     this.onData = onData || (() => {});
     this.onDisconnect = onDisconnect || (() => {});
+    this.onReconnecting = onReconnecting || (() => {});
+    this.onReconnect = onReconnect || (() => {});
     this.onLog = onLog || (() => {});
     this._lastCrankRevs = null;
     this._lastCrankTime = null;
     this._staleCrankCount = 0;
 
-    this._onDisconnectedBound = () => {
-      this.connected = false;
-      this.onLog('[PWR] GATT disconnected');
-      this.onDisconnect();
-    };
+    this._onDisconnectedBound = () => this._handleDisconnect();
     this._onCharBound = (e) => this._parse(e.target.value);
+    this._reconnector = new BleAutoReconnector({
+      label: 'PWR',
+      attemptConnect: () => this._setupGatt(this.device),
+      onAttempt: (info) => {
+        this.reconnecting = true;
+        this.onReconnecting(info);
+      },
+      onSuccess: () => {
+        this.reconnecting = false;
+        this.onReconnect();
+      },
+      onGiveUp: () => {
+        this.reconnecting = false;
+        this.onDisconnect();
+      },
+      onLog: (msg) => this.onLog(msg),
+    });
   }
 
   get name() {
@@ -155,6 +211,8 @@ export class CyclingPowerDriver {
       throw new Error('Web Bluetooth is not supported in this browser.');
     }
     if (this.device) this.disconnect();
+    this._manualDisconnect = false;
+    this._reconnector.cancel();
 
     this.onLog('[PWR] Opening Bluetooth picker (service 0x1818)...');
     const device = await navigator.bluetooth.requestDevice({
@@ -163,20 +221,30 @@ export class CyclingPowerDriver {
     this.device = device;
     this.packetCount = 0;
     this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
-    this.server = await device.gatt.connect();
-    this.service = await this.server.getPrimaryService(BLE_UUIDS.CPS_SERVICE);
-    this.characteristic = await this.service.getCharacteristic(BLE_UUIDS.CPS_MEASUREMENT);
-    this.characteristic.addEventListener('characteristicvaluechanged', this._onCharBound);
-    await this.characteristic.startNotifications();
-    this.connected = true;
-    this._lastCrankRevs = null;
-    this._lastCrankTime = null;
-    this.onLog(`[PWR] Subscribed to "${device.name || 'Power Meter'}" (0x2A63).`);
+    await this._setupGatt(device);
     return this.name;
   }
 
+  async _setupGatt(device) {
+    if (!device) throw new Error('No Bluetooth device handle.');
+    this.server = await device.gatt.connect();
+    this.service = await this.server.getPrimaryService(BLE_UUIDS.CPS_SERVICE);
+    this.characteristic = await this.service.getCharacteristic(BLE_UUIDS.CPS_MEASUREMENT);
+    this.characteristic.removeEventListener('characteristicvaluechanged', this._onCharBound);
+    this.characteristic.addEventListener('characteristicvaluechanged', this._onCharBound);
+    await this.characteristic.startNotifications();
+    this.connected = true;
+    this.reconnecting = false;
+    this._lastCrankRevs = null;
+    this._lastCrankTime = null;
+    this.onLog(`[PWR] Subscribed to "${device.name || 'Power Meter'}" (0x2A63).`);
+  }
+
   disconnect() {
+    this._manualDisconnect = true;
+    this._reconnector.cancel();
     this.connected = false;
+    this.reconnecting = false;
     if (this.characteristic) {
       try {
         this.characteristic.removeEventListener('characteristicvaluechanged', this._onCharBound);
@@ -190,6 +258,17 @@ export class CyclingPowerDriver {
     this.service = null;
     this.server = null;
     this.device = null;
+  }
+
+  _handleDisconnect() {
+    this.connected = false;
+    this.onLog('[PWR] GATT disconnected');
+    if (!this._manualDisconnect && this.device) {
+      this._reconnector.start();
+      return;
+    }
+    this.reconnecting = false;
+    this.onDisconnect();
   }
 
   _parse(dv) {
@@ -243,15 +322,19 @@ export class CyclingPowerDriver {
 
 // ---- Speed & Cadence Sensor (CSC) ----
 export class CSCDriver {
-  constructor({ onData, onDisconnect, onLog, getWheelCircumferenceMm } = {}) {
+  constructor({ onData, onDisconnect, onReconnecting, onReconnect, onLog, getWheelCircumferenceMm } = {}) {
     this.device = null;
     this.server = null;
     this.service = null;
     this.characteristic = null; // Retain strong reference
     this.connected = false;
+    this.reconnecting = false;
+    this._manualDisconnect = false;
     this.packetCount = 0;
     this.onData = onData || (() => {});
     this.onDisconnect = onDisconnect || (() => {});
+    this.onReconnecting = onReconnecting || (() => {});
+    this.onReconnect = onReconnect || (() => {});
     this.onLog = onLog || (() => {});
     this.getWheelCircumferenceMm = getWheelCircumferenceMm || (() => 2105);
 
@@ -262,12 +345,25 @@ export class CSCDriver {
     this._staleWheel = 0;
     this._staleCrank = 0;
 
-    this._onDisconnectedBound = () => {
-      this.connected = false;
-      this.onLog('[CSC] GATT disconnected');
-      this.onDisconnect();
-    };
+    this._onDisconnectedBound = () => this._handleDisconnect();
     this._onCharBound = (e) => this._parse(e.target.value);
+    this._reconnector = new BleAutoReconnector({
+      label: 'CSC',
+      attemptConnect: () => this._setupGatt(this.device),
+      onAttempt: (info) => {
+        this.reconnecting = true;
+        this.onReconnecting(info);
+      },
+      onSuccess: () => {
+        this.reconnecting = false;
+        this.onReconnect();
+      },
+      onGiveUp: () => {
+        this.reconnecting = false;
+        this.onDisconnect();
+      },
+      onLog: (msg) => this.onLog(msg),
+    });
   }
 
   get name() {
@@ -279,6 +375,8 @@ export class CSCDriver {
       throw new Error('Web Bluetooth is not supported in this browser.');
     }
     if (this.device) this.disconnect();
+    this._manualDisconnect = false;
+    this._reconnector.cancel();
 
     this.onLog('[CSC] Opening Bluetooth picker (service 0x1816)...');
     const device = await navigator.bluetooth.requestDevice({
@@ -287,20 +385,30 @@ export class CSCDriver {
     this.device = device;
     this.packetCount = 0;
     this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
-    this.server = await device.gatt.connect();
-    this.service = await this.server.getPrimaryService(BLE_UUIDS.CSC_SERVICE);
-    this.characteristic = await this.service.getCharacteristic(BLE_UUIDS.CSC_MEASUREMENT);
-    this.characteristic.addEventListener('characteristicvaluechanged', this._onCharBound);
-    await this.characteristic.startNotifications();
-    this.connected = true;
-    this._lastWheelRevs = null;
-    this._lastCrankRevs = null;
-    this.onLog(`[CSC] Subscribed to "${device.name || 'CSC Sensor'}" (0x2A5B).`);
+    await this._setupGatt(device);
     return this.name;
   }
 
+  async _setupGatt(device) {
+    if (!device) throw new Error('No Bluetooth device handle.');
+    this.server = await device.gatt.connect();
+    this.service = await this.server.getPrimaryService(BLE_UUIDS.CSC_SERVICE);
+    this.characteristic = await this.service.getCharacteristic(BLE_UUIDS.CSC_MEASUREMENT);
+    this.characteristic.removeEventListener('characteristicvaluechanged', this._onCharBound);
+    this.characteristic.addEventListener('characteristicvaluechanged', this._onCharBound);
+    await this.characteristic.startNotifications();
+    this.connected = true;
+    this.reconnecting = false;
+    this._lastWheelRevs = null;
+    this._lastCrankRevs = null;
+    this.onLog(`[CSC] Subscribed to "${device.name || 'CSC Sensor'}" (0x2A5B).`);
+  }
+
   disconnect() {
+    this._manualDisconnect = true;
+    this._reconnector.cancel();
     this.connected = false;
+    this.reconnecting = false;
     if (this.characteristic) {
       try {
         this.characteristic.removeEventListener('characteristicvaluechanged', this._onCharBound);
@@ -314,6 +422,17 @@ export class CSCDriver {
     this.service = null;
     this.server = null;
     this.device = null;
+  }
+
+  _handleDisconnect() {
+    this.connected = false;
+    this.onLog('[CSC] GATT disconnected');
+    if (!this._manualDisconnect && this.device) {
+      this._reconnector.start();
+      return;
+    }
+    this.reconnecting = false;
+    this.onDisconnect();
   }
 
   _parse(dv) {

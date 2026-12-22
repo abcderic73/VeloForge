@@ -7,21 +7,22 @@
 // ============================================================================
 
 import { BLE_UUIDS } from '../config.js';
+import { BleAutoReconnector } from './reconnect.js';
 
 const RIDE_ON_BYTES = new Uint8Array([0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e]); // "RideOn"
 
 // Standard Zwift Ride / Click v2 active-low button bitmap (opcode 0x23, field 1)
 // Note: bits are 0 when pressed and 1 when released.
 const V2_BUTTON_BITS = [
-  { mask: 0x00001, name: 'LEFT',       action: 'shiftDown' },
+  { mask: 0x00001, name: 'LEFT',       action: 'frontRing' },
   { mask: 0x00002, name: 'UP',         action: 'shiftUp' },
-  { mask: 0x00004, name: 'RIGHT',      action: 'shiftUp' },
+  { mask: 0x00004, name: 'RIGHT',      action: 'frontRing' },
   { mask: 0x00008, name: 'DOWN',       action: 'shiftDown' },
   { mask: 0x00010, name: 'A',          action: 'frontRing' },
   { mask: 0x00020, name: 'B',          action: 'shiftDown' },
   { mask: 0x00040, name: 'Y',          action: 'shiftUp' },
   { mask: 0x00080, name: 'Z',          action: 'pause' },
-  { mask: 0x00100, name: 'SHFT_UP_L',  action: 'shiftUp' },
+  { mask: 0x00100, name: 'SHFT_UP_L',  action: 'shiftDown' },
   { mask: 0x00200, name: 'SHFT_DN_L',  action: 'shiftDown' },
   { mask: 0x00400, name: 'POWERUP_L',  action: 'frontRing' },
   { mask: 0x00800, name: 'ONOFF_L',    action: 'pause' },
@@ -89,10 +90,12 @@ function parseProtobufVarints(bytes, startOffset = 0) {
 }
 
 export class ZwiftControllerDriver {
-  constructor({ label = 'Click', onButton, onDisconnect, onLog } = {}) {
+  constructor({ label = 'Click', onButton, onDisconnect, onReconnecting, onReconnect, onLog } = {}) {
     this.label = label;
     this.onButton = onButton || (() => {});
     this.onDisconnect = onDisconnect || (() => {});
+    this.onReconnecting = onReconnecting || (() => {});
+    this.onReconnect = onReconnect || (() => {});
     this.onLog = onLog || (() => {});
 
     this.device = null;
@@ -103,6 +106,8 @@ export class ZwiftControllerDriver {
     this.syncTxChar = null;
 
     this.connected = false;
+    this.reconnecting = false;
+    this._manualDisconnect = false;
     this.batteryPct = null;
     this.lastButton = null;
     this.lastActionAt = 0;
@@ -117,6 +122,24 @@ export class ZwiftControllerDriver {
     this._onDisconnectedBound = () => this._handleDisconnect();
     this._onAsyncBound = (e) => this._handleAsyncPacket(e.target.value);
     this._onSyncTxBound = (e) => this._handleSyncTx(e.target.value);
+
+    this._reconnector = new BleAutoReconnector({
+      label: this.label,
+      attemptConnect: () => this._setupGatt(this.device),
+      onAttempt: (info) => {
+        this.reconnecting = true;
+        this.onReconnecting(info);
+      },
+      onSuccess: () => {
+        this.reconnecting = false;
+        this.onReconnect();
+      },
+      onGiveUp: () => {
+        this.reconnecting = false;
+        this.onDisconnect();
+      },
+      onLog: (msg) => this.onLog(msg),
+    });
   }
 
   get name() {
@@ -127,6 +150,10 @@ export class ZwiftControllerDriver {
     if (!navigator.bluetooth) {
       throw new Error('Web Bluetooth is not supported in this browser. Use Chrome, Edge, or Brave.');
     }
+
+    if (this.device) this.disconnect();
+    this._manualDisconnect = false;
+    this._reconnector.cancel();
 
     this.onLog(`[${this.label}] Opening Bluetooth picker (0xFC82 / Zwift Click)...`);
 
@@ -145,7 +172,12 @@ export class ZwiftControllerDriver {
 
     this.device = device;
     this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
+    await this._setupGatt(device);
+    return this.name;
+  }
 
+  async _setupGatt(device) {
+    if (!device) throw new Error('No Bluetooth device handle.');
     this.server = await device.gatt.connect();
     this.onLog(`[${this.label}] GATT connected to "${device.name || 'Zwift Controller'}"`);
 
@@ -170,6 +202,7 @@ export class ZwiftControllerDriver {
     // Subscribe to Sync TX (0004 - Indicate) for handshake responses
     try {
       this.syncTxChar = await service.getCharacteristic(BLE_UUIDS.ZWIFT_SYNC_TX_CHAR);
+      this.syncTxChar.removeEventListener('characteristicvaluechanged', this._onSyncTxBound);
       this.syncTxChar.addEventListener('characteristicvaluechanged', this._onSyncTxBound);
       await this.syncTxChar.startNotifications();
       this.onLog(`[${this.label}] Subscribed to Sync TX (0004)`);
@@ -179,6 +212,7 @@ export class ZwiftControllerDriver {
 
     // Subscribe to Async notifications (0002 - Notify) for button presses
     this.asyncChar = await service.getCharacteristic(BLE_UUIDS.ZWIFT_ASYNC_CHAR);
+    this.asyncChar.removeEventListener('characteristicvaluechanged', this._onAsyncBound);
     this.asyncChar.addEventListener('characteristicvaluechanged', this._onAsyncBound);
     await this.asyncChar.startNotifications();
     this.onLog(`[${this.label}] Subscribed to button stream (0002)`);
@@ -211,16 +245,25 @@ export class ZwiftControllerDriver {
     }
 
     this.connected = true;
-    return this.name;
+    this.reconnecting = false;
   }
 
   disconnect() {
+    this._manualDisconnect = true;
+    this._reconnector.cancel();
     this.connected = false;
+    this.reconnecting = false;
     this.batteryPct = null;
     this._v2IdleMask = null;
     this._v2PrevMask = null;
     this._v1PrevUp = false;
     this._v1PrevDown = false;
+    if (this.asyncChar) {
+      try { this.asyncChar.removeEventListener('characteristicvaluechanged', this._onAsyncBound); } catch {}
+    }
+    if (this.syncTxChar) {
+      try { this.syncTxChar.removeEventListener('characteristicvaluechanged', this._onSyncTxBound); } catch {}
+    }
     if (this.device) {
       this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
       if (this.device.gatt?.connected) {
@@ -237,6 +280,11 @@ export class ZwiftControllerDriver {
 
   _handleDisconnect() {
     this.connected = false;
+    if (!this._manualDisconnect && this.device) {
+      this._reconnector.start();
+      return;
+    }
+    this.reconnecting = false;
     this.onDisconnect();
   }
 

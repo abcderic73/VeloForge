@@ -2,7 +2,13 @@
 // VeloForge Main Application Controller
 // ============================================================================
 
-import { BUILTIN_WORKOUTS, DEFAULT_SETTINGS, DESKTOP_CONFIG } from './config.js';
+import {
+  BUILTIN_WORKOUTS,
+  CONTROLLER_ACTIONS,
+  DEFAULT_CONTROLLER_BUTTON_MAP,
+  DEFAULT_SETTINGS,
+  DESKTOP_CONFIG,
+} from './config.js';
 import { BUILTIN_ROUTES } from './routes/gpxParser.js';
 import { RouteEngine } from './routes/routeEngine.js';
 import { db } from './storage/db.js';
@@ -820,7 +826,7 @@ class VeloForgeApp {
     }
 
     if (this.currentView === 'ride') {
-      this.views.ride.render();
+      this.views.ride.scheduleRender({ redrawCharts: false });
     } else if (this.currentView === 'sensors') {
       // Avoid full DOM re-render on every packet; update live values smoothly via tick
     }
@@ -1895,19 +1901,152 @@ class VeloForgeApp {
     if (this.currentView === 'ride') this.views.ride.render();
   }
 
+  getControllerButtonMap() {
+    return {
+      ...DEFAULT_CONTROLLER_BUTTON_MAP,
+      ...(this.settings.controllerButtonMap || {}),
+    };
+  }
+
+  async updateControllerButtonMap(nextMap) {
+    const merged = {
+      ...DEFAULT_CONTROLLER_BUTTON_MAP,
+      ...(nextMap || {}),
+    };
+    this.settings = {
+      ...this.settings,
+      controllerButtonMap: merged,
+      updatedAt: Date.now(),
+    };
+    await db.saveSettings(this.settings);
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushSettings(this.settings).catch(() => {});
+    }
+  }
+
+  openControllerMappingModal() {
+    const map = this.getControllerButtonMap();
+    const escHtml = (s = '') =>
+      String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const groups = [
+      {
+        title: 'Left Pod — Arrows & Left Shift Button',
+        buttons: [
+          { key: 'SHFT_UP_L', label: 'Left Shift Button (0x100)' },
+          { key: 'UP',        label: 'Up Arrow (▲)' },
+          { key: 'DOWN',      label: 'Down Arrow (▼)' },
+          { key: 'LEFT',      label: 'Left Arrow (◀)' },
+          { key: 'RIGHT',     label: 'Right Arrow (▶)' },
+        ],
+      },
+      {
+        title: 'Right Pod — Letters & Right Shift Button',
+        buttons: [
+          { key: 'SHFT_UP_R', label: 'Right Shift Button (0x1000)' },
+          { key: 'A',         label: 'Button A' },
+          { key: 'B',         label: 'Button B' },
+          { key: 'Y',         label: 'Button Y' },
+          { key: 'Z',         label: 'Button Z' },
+        ],
+      },
+      {
+        title: 'Zwift Click v1 & Extra Ride Controls',
+        buttons: [
+          { key: 'PLUS',      label: 'Click v1 Plus (+)' },
+          { key: 'MINUS',     label: 'Click v1 Minus (−)' },
+          { key: 'POWERUP_L', label: 'PowerUp Left' },
+          { key: 'POWERUP_R', label: 'PowerUp Right' },
+        ],
+      },
+    ];
+
+    const renderRows = (currentMap) => groups.map((g) => `
+      <div style="margin-bottom:12px">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-2);margin-bottom:6px">${escHtml(g.title)}</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          ${g.buttons.map((b) => `
+            <div data-ctrl-row="${escHtml(b.key)}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);transition:border-color 0.15s ease,background 0.15s ease">
+              <div style="font-size:12.5px;font-weight:600;color:var(--text-0)">${escHtml(b.label)}</div>
+              <select class="select" data-ctrl-btn="${escHtml(b.key)}" style="width:auto;min-width:210px;padding:5px 8px;font-size:12px">
+                ${CONTROLLER_ACTIONS.map((a) => `
+                  <option value="${escHtml(a.id)}" ${currentMap[b.key] === a.id ? 'selected' : ''}>${escHtml(a.label)}</option>
+                `).join('')}
+              </select>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+
+    this.openModal({
+      title: '🎛️ Zwift Click Button Mapping',
+      bodyHtml: `
+        <div id="vf-ctrl-map-live" style="margin-bottom:12px;padding:9px 11px;border-radius:8px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);font-size:12px;color:var(--text-1)">
+          💡 Press any button on your paired Zwift Click to highlight it below. Changes save automatically.
+        </div>
+        <div style="max-height:55vh;overflow-y:auto;padding-right:4px">
+          ${renderRows(map)}
+        </div>
+      `,
+      footerButtons: [
+        {
+          label: 'Reset Defaults',
+          className: 'btn btn-ghost',
+          onClick: async () => {
+            await this.updateControllerButtonMap({ ...DEFAULT_CONTROLLER_BUTTON_MAP });
+            this.toast('Restored default Zwift Click button mapping.', 'info');
+            this.openControllerMappingModal();
+          },
+        },
+        {
+          label: 'Done',
+          className: 'btn btn-primary',
+          onClick: () => this.closeModal(),
+        },
+      ],
+    });
+
+    document.querySelectorAll('[data-ctrl-btn]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const key = sel.dataset.ctrlBtn;
+        const nextMap = { ...this.getControllerButtonMap(), [key]: sel.value };
+        await this.updateControllerButtonMap(nextMap);
+      });
+    });
+  }
+
   _handleControllerAction({ action, buttonName }) {
+    const labelMap = {
+      shiftUp: 'Shift Up (+)',
+      shiftDown: 'Shift Down (−)',
+      frontRing: 'Change Chainring / Skip',
+      pause: 'Pause / Resume',
+      none: 'Unassigned',
+    };
+
+    // If the Button Mapping modal is open, highlight the pressed button live instead of shifting
+    const mapLiveEl = document.getElementById('vf-ctrl-map-live');
+    if (mapLiveEl && !document.getElementById('modal-backdrop')?.classList.contains('hidden')) {
+      mapLiveEl.innerHTML = `🎮 Pressed <strong>${String(buttonName || '').replace(/[<>&]/g, '')}</strong> → <strong>${labelMap[action] || action}</strong>`;
+      document.querySelectorAll('[data-ctrl-row]').forEach((row) => {
+        const isMatch = row.dataset.ctrlRow === buttonName;
+        row.style.borderColor = isMatch ? 'var(--accent)' : 'var(--border)';
+        row.style.background = isMatch ? 'rgba(56,189,248,0.14)' : 'var(--bg-0)';
+        if (isMatch) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+      if (this.currentView === 'sensors') this.views.sensors.updateLive();
+      return;
+    }
+
     // When testing on the Sensors page, show instant live feedback without altering trainer targets
     if (this.currentView === 'sensors') {
       this.views.sensors.updateLive();
-      const labelMap = {
-        shiftUp: 'Shift Up (+)',
-        shiftDown: 'Shift Down (−)',
-        frontRing: 'Front Ring / Skip',
-        pause: 'Pause / Resume',
-      };
       this.toast(`🎮 ${buttonName} → ${labelMap[action] || action}`, 'info');
       return;
     }
+
+    if (action === 'none') return;
 
     if (action === 'shiftUp') {
       if (this.routeEngine.hasRoute) this.shiftGear(1);
@@ -2519,6 +2658,7 @@ class VeloForgeApp {
     this._updateChrome(status);
     if (this.currentView === 'home') this.views.home.render();
     if (this.currentView === 'ride') this.views.ride.render();
+    if (this.currentView === 'sensors') this.views.sensors.render();
   }
 
   _updateChrome(status = this.devices.getStatus()) {

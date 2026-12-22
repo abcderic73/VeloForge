@@ -4,9 +4,10 @@
 // ============================================================================
 
 import { BLE_UUIDS } from '../config.js';
+import { BleAutoReconnector } from './reconnect.js';
 
 export class FTMSDriver {
-  constructor({ onData, onDisconnect, onStatus, onLog } = {}) {
+  constructor({ onData, onDisconnect, onReconnecting, onReconnect, onStatus, onLog } = {}) {
     this.device = null;
     this.server = null;
     this.service = null;
@@ -14,10 +15,14 @@ export class FTMSDriver {
     this.indoorBikeData = null;
     this.onData = onData || (() => {});
     this.onDisconnect = onDisconnect || (() => {});
+    this.onReconnecting = onReconnecting || (() => {});
+    this.onReconnect = onReconnect || (() => {});
     this.onStatus = onStatus || (() => {});
     this.onLog = onLog || (() => {});
 
     this.connected = false;
+    this.reconnecting = false;
+    this._manualDisconnect = false;
     this.hasControl = false;
     this.passiveMode = false;
     this.resistanceRange = { min: 0, max: 100, step: 1 };
@@ -27,6 +32,24 @@ export class FTMSDriver {
     this._onDisconnectedBound = () => this._handleDisconnect();
     this._onBikeDataBound = (e) => this._parseIndoorBikeData(e.target.value);
     this._onControlResponseBound = (e) => this._parseControlResponse(e.target.value);
+
+    this._reconnector = new BleAutoReconnector({
+      label: 'FTMS',
+      attemptConnect: () => this._setupGatt(this.device),
+      onAttempt: (info) => {
+        this.reconnecting = true;
+        this.onReconnecting(info);
+      },
+      onSuccess: () => {
+        this.reconnecting = false;
+        this.onReconnect();
+      },
+      onGiveUp: () => {
+        this.reconnecting = false;
+        this.onDisconnect();
+      },
+      onLog: (msg) => this.onLog(msg),
+    });
   }
 
   get name() {
@@ -37,6 +60,10 @@ export class FTMSDriver {
     if (!navigator.bluetooth) {
       throw new Error('Web Bluetooth is not supported in this browser. Use Chrome, Edge, or Brave.');
     }
+
+    if (this.device) this.disconnect();
+    this._manualDisconnect = false;
+    this._reconnector.cancel();
 
     this.passiveMode = Boolean(passiveMode);
     this.onLog(`[FTMS] Opening Bluetooth picker (service 0x1826, mode=${this.passiveMode ? 'READ-ONLY' : 'CONTROL'})...`);
@@ -52,7 +79,12 @@ export class FTMSDriver {
 
     this.device = device;
     this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
+    await this._setupGatt(device);
+    return this.name;
+  }
 
+  async _setupGatt(device) {
+    if (!device) throw new Error('No Bluetooth device handle.');
     this.server = await device.gatt.connect();
     this.service = await this.server.getPrimaryService(BLE_UUIDS.FTMS_SERVICE);
     const service = this.service;
@@ -89,6 +121,7 @@ export class FTMSDriver {
 
     // Subscribe to Indoor Bike Data (0x2AD2)
     this.indoorBikeData = await service.getCharacteristic(BLE_UUIDS.INDOOR_BIKE_DATA);
+    this.indoorBikeData.removeEventListener('characteristicvaluechanged', this._onBikeDataBound);
     this.indoorBikeData.addEventListener('characteristicvaluechanged', this._onBikeDataBound);
     await this.indoorBikeData.startNotifications();
 
@@ -102,7 +135,7 @@ export class FTMSDriver {
     }
 
     this.connected = true;
-    return this.name;
+    this.reconnecting = false;
   }
 
   async _acquireControl() {
@@ -138,8 +171,17 @@ export class FTMSDriver {
   }
 
   disconnect() {
+    this._manualDisconnect = true;
+    this._reconnector.cancel();
     this.connected = false;
+    this.reconnecting = false;
     this.hasControl = false;
+    if (this.indoorBikeData) {
+      try { this.indoorBikeData.removeEventListener('characteristicvaluechanged', this._onBikeDataBound); } catch {}
+    }
+    if (this.controlPoint) {
+      try { this.controlPoint.removeEventListener('characteristicvaluechanged', this._onControlResponseBound); } catch {}
+    }
     if (this.device) {
       this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
       if (this.device.gatt?.connected) {
@@ -156,6 +198,11 @@ export class FTMSDriver {
   _handleDisconnect() {
     this.connected = false;
     this.hasControl = false;
+    if (!this._manualDisconnect && this.device) {
+      this._reconnector.start();
+      return;
+    }
+    this.reconnecting = false;
     this.onDisconnect();
   }
 

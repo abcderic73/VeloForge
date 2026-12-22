@@ -85,12 +85,15 @@ export class SensorsView {
             ? 'Read-Only Dual-Record Mode active: reads live watts, cadence & speed without sending ERG/Sim resistance commands.'
             : 'Wahoo KICKR, Tacx Neo/Flux, Elite Direto/Suito, Saris H3, JetBlack, etc. Enables ERG, Resistance, and Sim Slope control.',
           connected: status.trainer.connected,
-          statusText: status.trainer.connected ? (status.passiveMode ? 'Connected (Read-Only)' : 'Connected (Control)') : 'Offline',
+          reconnecting: status.trainer.reconnecting,
+          statusText: status.trainer.connected ? (status.passiveMode ? 'Connected (Read-Only)' : 'Connected (Control)') : status.trainer.reconnecting ? 'Reconnecting…' : 'Offline',
           deviceName: status.trainer.name,
           supported,
           liveHtml: status.trainer.connected
             ? `<span>${s.trainer.power ?? '--'} W</span><span>${s.trainer.cadence ?? '--'} rpm</span><span>${(s.trainer.speedKmh ?? 0).toFixed(1)} km/h</span>`
-            : 'Not paired',
+            : status.trainer.reconnecting
+              ? `<span style="color:#fde68a">Signal lost — attempting automatic reconnect…</span>`
+              : 'Not paired',
         })}
 
         ${this._sensorCard({
@@ -100,9 +103,10 @@ export class SensorsView {
           protocol: 'Heart Rate Service (0x180D)',
           desc: 'Chest straps and optical armbands (Wahoo TICKR, Polar H10, Garmin HRM-Dual/Pro, Coospo, etc.).',
           connected: status.hr.connected,
+          reconnecting: status.hr.reconnecting,
           deviceName: status.hr.name,
           supported,
-          liveHtml: hrLiveHtml,
+          liveHtml: status.hr.reconnecting ? `<span style="color:#fde68a">Signal lost — attempting automatic reconnect…</span>` : hrLiveHtml,
         })}
 
         ${this._sensorCard({
@@ -112,11 +116,14 @@ export class SensorsView {
           protocol: 'Cycling Power Service (0x1818)',
           desc: 'Crank, spider, or pedal power meters (Assioma, Rally, Quarq, Stages, 4iiii). Overrides trainer power when connected.',
           connected: status.power.connected,
+          reconnecting: status.power.reconnecting,
           deviceName: status.power.name,
           supported,
           liveHtml: status.power.connected
             ? `<span>${s.power.power ?? '--'} W</span><span>${s.power.cadence ?? '--'} rpm</span>${s.power.balanceRight != null ? `<span>R ${Math.round(s.power.balanceRight)}%</span>` : ''}`
-            : 'Not paired',
+            : status.power.reconnecting
+              ? `<span style="color:#fde68a">Signal lost — attempting automatic reconnect…</span>`
+              : 'Not paired',
         })}
 
         ${this._sensorCard({
@@ -126,11 +133,14 @@ export class SensorsView {
           protocol: 'CSC Service (0x1816)',
           desc: 'Standalone wheel speed or crank cadence BLE sensors (Wahoo RPM, Garmin Speed/Cadence 2, Magene, etc.).',
           connected: status.csc.connected,
+          reconnecting: status.csc.reconnecting,
           deviceName: status.csc.name,
           supported,
           liveHtml: status.csc.connected
             ? `<span>${s.csc.cadence ?? '--'} rpm</span><span>${(s.csc.speedKmh ?? 0).toFixed(1)} km/h</span>`
-            : 'Not paired',
+            : status.csc.reconnecting
+              ? `<span style="color:#fde68a">Signal lost — attempting automatic reconnect…</span>`
+              : 'Not paired',
         })}
 
         ${this._shifterCard(status.shifter, supported)}
@@ -204,6 +214,10 @@ export class SensorsView {
       await devices.riser.setGrade(next);
       this.updateLive();
       this.app.toast(`Sent ${next > 0 ? '+5.0%' : '0.0%'} test grade to riser.`, 'info');
+    });
+
+    this.container.querySelector('#sv-btn-map-buttons')?.addEventListener('click', () => {
+      this.app.openControllerMappingModal();
     });
   }
 
@@ -284,8 +298,8 @@ export class SensorsView {
             <div style="font-size:15px;font-weight:700">⛰️ Front-End Grade Riser</div>
             <div style="font-size:11px;color:var(--text-2);font-family:var(--font-mono)">KICKR CLIMB • Elite Rizer • FTMS (0x1826)</div>
           </div>
-          <span class="badge" style="${r.connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : trainerRelayReady ? 'background:rgba(56,189,248,0.16);color:var(--accent)' : ''}">
-            ${r.connected ? 'Direct BLE Connected' : trainerRelayReady ? 'Auto via Trainer' : 'Optional'}
+          <span class="badge" style="${r.connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : r.reconnecting ? 'background:rgba(234,179,8,0.2);color:#fde047' : trainerRelayReady ? 'background:rgba(56,189,248,0.16);color:var(--accent)' : ''}">
+            ${r.connected ? 'Direct BLE Connected' : r.reconnecting ? 'Reconnecting…' : trainerRelayReady ? 'Auto via Trainer' : 'Optional'}
           </span>
         </div>
         <p style="margin:0;font-size:12px;color:var(--text-2)">
@@ -295,13 +309,15 @@ export class SensorsView {
           </span>
         </p>
         <div class="sensor-live-box" id="sv-live-riser">
-          ${this._riserLiveHtml(r)}
+          ${r.reconnecting ? `<span style="color:#fde68a">Signal lost — attempting automatic reconnect…</span>` : this._riserLiveHtml(r)}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${r.connected ? `
             <button class="btn btn-ghost btn-sm" id="sv-btn-riser-test">↕ Test +5% / 0%</button>
             <button class="btn btn-ghost btn-sm" id="sv-btn-riser-level">Level (0%)</button>
             <button class="btn btn-danger btn-sm" data-ble-disconnect="riser">Disconnect</button>
+          ` : r.reconnecting ? `
+            <button class="btn btn-danger btn-sm" data-ble-disconnect="riser">Cancel Reconnect</button>
           ` : `
             <button class="btn btn-primary btn-sm" data-ble-connect="riser" ${!supported ? 'disabled' : ''}>Pair Standalone BLE Riser</button>
           `}
@@ -311,6 +327,7 @@ export class SensorsView {
   }
 
   _shifterLiveHtml(sh) {
+    if (sh.reconnecting && !sh.connected) return `<span style="color:#fde68a">Signal lost — attempting automatic reconnect…</span>`;
     if (!sh.connected) return 'Not paired';
     const names = [];
     if (sh.primaryConnected) names.push(esc(sh.name));
@@ -331,14 +348,14 @@ export class SensorsView {
             <div style="font-size:15px;font-weight:700">🎮 Zwift Click (v1 / v2)</div>
             <div style="font-size:11px;color:var(--text-2);font-family:var(--font-mono)">Zwift Controller (0xFC82 / RC1)</div>
           </div>
-          <span class="badge" style="${sh.connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : ''}">
-            ${sh.connected ? (podCount === 2 ? '2 Pods Connected' : 'Connected') : 'Offline'}
+          <span class="badge" style="${sh.connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : sh.reconnecting ? 'background:rgba(234,179,8,0.2);color:#fde047' : ''}">
+            ${sh.connected ? (podCount === 2 ? '2 Pods Connected' : 'Connected') : sh.reconnecting ? 'Reconnecting…' : 'Offline'}
           </span>
         </div>
         <p style="margin:0;font-size:12px;color:var(--text-2)">
-          Shifts virtual gears in Route Sim, adjusts workout bias in ERG, and controls trainer resistance.
+          Shifts virtual gears &amp; chainrings in Route Sim, adjusts workout bias in ERG, and controls trainer resistance.
           <span style="display:block;margin-top:4px;font-size:11px;opacity:0.9">
-            Click v2 tip: press a button to wake before pairing. If clicks stop after ~60s, briefly connect in Zwift once to refresh its 24h unlock (or use right pod only).
+            Click v2 tip: the Left (Arrows) pod automatically bridges the Right (Letters) pod. Pairing 1 or 2 pods both work cleanly with duplicate-press filtering.
           </span>
         </p>
         <div class="sensor-live-box" id="sv-live-shifter">
@@ -347,16 +364,21 @@ export class SensorsView {
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${sh.connected ? `
             ${podCount < 2 ? `<button class="btn btn-ghost btn-sm" data-ble-connect="${sh.primaryConnected ? 'shifter2' : 'shifter'}" ${!supported ? 'disabled' : ''}>+ Pair 2nd Pod</button>` : ''}
+            <button class="btn btn-ghost btn-sm" id="sv-btn-map-buttons">🎛️ Map Buttons</button>
             <button class="btn btn-danger btn-sm" data-ble-disconnect="shifter">Disconnect${podCount === 2 ? ' Both' : ''}</button>
+          ` : sh.reconnecting ? `
+            <button class="btn btn-ghost btn-sm" id="sv-btn-map-buttons">🎛️ Map Buttons</button>
+            <button class="btn btn-danger btn-sm" data-ble-disconnect="shifter">Cancel Reconnect</button>
           ` : `
             <button class="btn btn-primary btn-sm" data-ble-connect="shifter" ${!supported ? 'disabled' : ''}>Pair Zwift Click</button>
+            <button class="btn btn-ghost btn-sm" id="sv-btn-map-buttons">🎛️ Map Buttons</button>
           `}
         </div>
       </div>
     `;
   }
 
-  _sensorCard({ type, icon, title, protocol, desc, connected, statusText, deviceName, supported, liveHtml }) {
+  _sensorCard({ type, icon, title, protocol, desc, connected, reconnecting = false, statusText, deviceName, supported, liveHtml }) {
     return `
       <div class="sensor-card ${connected ? 'connected' : ''}">
         <div class="sensor-card-head">
@@ -364,8 +386,8 @@ export class SensorsView {
             <div style="font-size:15px;font-weight:700">${icon} ${title}</div>
             <div style="font-size:11px;color:var(--text-2);font-family:var(--font-mono)">${protocol}</div>
           </div>
-          <span class="badge" style="${connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : ''}">
-            ${statusText || (connected ? 'Connected' : 'Offline')}
+          <span class="badge" style="${connected ? 'background:rgba(34,197,94,0.2);color:#4ade80' : reconnecting ? 'background:rgba(234,179,8,0.2);color:#fde047' : ''}">
+            ${statusText || (connected ? 'Connected' : reconnecting ? 'Reconnecting…' : 'Offline')}
           </span>
         </div>
         <p style="margin:0;font-size:12px;color:var(--text-2)">${desc}</p>
@@ -376,7 +398,9 @@ export class SensorsView {
         <div>
           ${connected
             ? `<button class="btn btn-danger btn-sm" data-ble-disconnect="${type}">Disconnect</button>`
-            : `<button class="btn btn-primary btn-sm" data-ble-connect="${type}" ${!supported ? 'disabled' : ''}>Pair ${title.split(' ')[0]}</button>`
+            : reconnecting
+              ? `<button class="btn btn-danger btn-sm" data-ble-disconnect="${type}">Cancel Reconnect</button>`
+              : `<button class="btn btn-primary btn-sm" data-ble-connect="${type}" ${!supported ? 'disabled' : ''}>Pair ${title.split(' ')[0]}</button>`
           }
         </div>
       </div>

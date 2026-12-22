@@ -3,6 +3,7 @@
 // Handles priority routing (e.g., standalone PM > trainer power, HRM > trainer HR)
 // ============================================================================
 
+import { DEFAULT_CONTROLLER_BUTTON_MAP } from '../config.js';
 import { FTMSDriver } from './ftms.js';
 import { HeartRateDriver, CyclingPowerDriver, CSCDriver } from './sensors.js';
 import { ZwiftControllerDriver } from './zwiftController.js';
@@ -12,7 +13,7 @@ import { estimateSpeedKmh } from '../utils/metrics.js';
 
 export class DeviceManager {
   constructor({ getSettings, onTelemetry, onStatusChange, onButtonAction, onToast } = {}) {
-    this.getSettings = getSettings;
+    this.getSettings = getSettings || (() => ({}));
     this.onTelemetry = onTelemetry || (() => {});
     this.onStatusChange = onStatusChange || (() => {});
     this.onButtonAction = onButtonAction || (() => {});
@@ -24,6 +25,8 @@ export class DeviceManager {
     this.gradePct = 0;
     this.passiveMode = false;
     this.bleLogs = [];
+    this._lastControllerEvents = new Map();
+    this._controllerDedupeMs = 150;
 
     // Latest raw readings by source
     this.sources = {
@@ -51,6 +54,15 @@ export class DeviceManager {
 
     this.trainer = new FTMSDriver({
       onData: (d) => this._ingest('trainer', d),
+      onReconnecting: ({ attempt }) => {
+        if (attempt === 1) this.onToast('Smart Trainer signal lost — reconnecting…', 'info');
+        this._emitStatus();
+      },
+      onReconnect: () => {
+        this.onToast(`Smart Trainer (${this.trainer.name}) reconnected!`, 'success');
+        this._reapplyTrainerTarget();
+        this._emitStatus();
+      },
       onDisconnect: () => {
         this.onToast('Smart Trainer disconnected.', 'error');
         this._emitStatus();
@@ -61,6 +73,14 @@ export class DeviceManager {
 
     this.hrMonitor = new HeartRateDriver({
       onData: (d) => this._ingest('hr', d),
+      onReconnecting: ({ attempt }) => {
+        if (attempt === 1) this.onToast('Heart Rate Monitor signal lost — reconnecting…', 'info');
+        this._emitStatus();
+      },
+      onReconnect: () => {
+        this.onToast(`Heart Rate Monitor (${this.hrMonitor.name}) reconnected!`, 'success');
+        this._emitStatus();
+      },
       onDisconnect: () => {
         this.onToast('Heart Rate Monitor disconnected.', 'error');
         this._emitStatus();
@@ -70,6 +90,14 @@ export class DeviceManager {
 
     this.powerMeter = new CyclingPowerDriver({
       onData: (d) => this._ingest('power', d),
+      onReconnecting: ({ attempt }) => {
+        if (attempt === 1) this.onToast('Power Meter signal lost — reconnecting…', 'info');
+        this._emitStatus();
+      },
+      onReconnect: () => {
+        this.onToast(`Power Meter (${this.powerMeter.name}) reconnected!`, 'success');
+        this._emitStatus();
+      },
       onDisconnect: () => {
         this.onToast('Power Meter disconnected.', 'error');
         this._emitStatus();
@@ -79,6 +107,14 @@ export class DeviceManager {
 
     this.cscSensor = new CSCDriver({
       onData: (d) => this._ingest('csc', d),
+      onReconnecting: ({ attempt }) => {
+        if (attempt === 1) this.onToast('Speed/Cadence sensor signal lost — reconnecting…', 'info');
+        this._emitStatus();
+      },
+      onReconnect: () => {
+        this.onToast(`Speed/Cadence sensor (${this.cscSensor.name}) reconnected!`, 'success');
+        this._emitStatus();
+      },
       onDisconnect: () => {
         this.onToast('Speed/Cadence sensor disconnected.', 'error');
         this._emitStatus();
@@ -89,7 +125,15 @@ export class DeviceManager {
 
     this.shifter = new ZwiftControllerDriver({
       label: 'CLICK-1',
-      onButton: (ev) => this.onButtonAction(ev),
+      onButton: (ev) => this._handleControllerButton(ev),
+      onReconnecting: ({ attempt }) => {
+        if (attempt === 1) this.onToast('Zwift Click signal lost — reconnecting…', 'info');
+        this._emitStatus();
+      },
+      onReconnect: () => {
+        this.onToast('Zwift Click reconnected!', 'success');
+        this._emitStatus();
+      },
       onDisconnect: () => {
         this.onToast('Zwift Click disconnected.', 'error');
         this._emitStatus();
@@ -99,7 +143,15 @@ export class DeviceManager {
 
     this.shifter2 = new ZwiftControllerDriver({
       label: 'CLICK-2',
-      onButton: (ev) => this.onButtonAction(ev),
+      onButton: (ev) => this._handleControllerButton(ev),
+      onReconnecting: ({ attempt }) => {
+        if (attempt === 1) this.onToast('2nd Zwift Click pod signal lost — reconnecting…', 'info');
+        this._emitStatus();
+      },
+      onReconnect: () => {
+        this.onToast('2nd Zwift Click pod reconnected!', 'success');
+        this._emitStatus();
+      },
       onDisconnect: () => {
         this.onToast('2nd Zwift Click pod disconnected.', 'error');
         this._emitStatus();
@@ -108,6 +160,17 @@ export class DeviceManager {
     });
 
     this.riser = new GradeRiserDriver({
+      onReconnecting: ({ attempt }) => {
+        if (attempt === 1) this.onToast('Grade Riser signal lost — reconnecting…', 'info');
+        this._emitStatus();
+      },
+      onReconnect: () => {
+        this.onToast('Grade Riser reconnected!', 'success');
+        if (this.mode === 'sim') {
+          this.riser.setGrade(this.gradePct).catch(() => {});
+        }
+        this._emitStatus();
+      },
       onDisconnect: () => {
         this.onToast('Grade Riser disconnected.', 'error');
         this._emitStatus();
@@ -116,17 +179,19 @@ export class DeviceManager {
     });
 
     // Cleanly release GATT connections on tab close/reload so Windows doesn't leave stale locks
-    window.addEventListener('beforeunload', () => {
-      try {
-        this.trainer.disconnect();
-        this.hrMonitor.disconnect();
-        this.powerMeter.disconnect();
-        this.cscSensor.disconnect();
-        this.shifter.disconnect();
-        this.shifter2.disconnect();
-        this.riser.disconnect();
-      } catch {}
-    });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', () => {
+        try {
+          this.trainer.disconnect();
+          this.hrMonitor.disconnect();
+          this.powerMeter.disconnect();
+          this.cscSensor.disconnect();
+          this.shifter.disconnect();
+          this.shifter2.disconnect();
+          this.riser.disconnect();
+        } catch {}
+      });
+    }
 
     this.simulator = new VirtualTrainerSimulator({
       getSettings: () => this.getSettings(),
@@ -151,20 +216,62 @@ export class DeviceManager {
     this._emitStatus();
   }
 
+  /**
+   * Deduplicate bridged dual-pod Zwift Click v2 packets (where the left pod relays
+   * right-pod buttons at the same instant) and resolve user-customized button mappings.
+   */
+  _handleControllerButton(ev, now = Date.now()) {
+    const key = ev?.buttonName || String(ev?.rawMask ?? '');
+    const prev = this._lastControllerEvents.get(key) || 0;
+    if (now - prev < this._controllerDedupeMs) {
+      this.addLog(`[CLICK] Ignored bridged duplicate ${key} from ${ev.label || 'pod'} (${now - prev}ms)`);
+      return false;
+    }
+    this._lastControllerEvents.set(key, now);
+
+    const customMap = this.getSettings?.()?.controllerButtonMap;
+    let resolvedAction = ev.action;
+    if (customMap && Object.prototype.hasOwnProperty.call(customMap, key)) {
+      resolvedAction = customMap[key];
+    } else if (Object.prototype.hasOwnProperty.call(DEFAULT_CONTROLLER_BUTTON_MAP, key)) {
+      resolvedAction = DEFAULT_CONTROLLER_BUTTON_MAP[key];
+    }
+
+    this.onButtonAction({
+      ...ev,
+      action: resolvedAction,
+      defaultAction: ev.action,
+    });
+    return true;
+  }
+
+  _reapplyTrainerTarget() {
+    if (!this.trainer.connected || this.passiveMode) return;
+    if (this.mode === 'erg') {
+      this.trainer.setTargetPower(this.targetPower).catch(() => {});
+    } else if (this.mode === 'resistance') {
+      this.trainer.setResistancePct(this.resistancePct).catch(() => {});
+    } else if (this.mode === 'sim') {
+      this.trainer.setSimGrade(this.gradePct).catch(() => {});
+    }
+  }
+
   getStatus() {
     return {
       trainer: {
         connected: this.trainer.connected,
+        reconnecting: this.trainer.reconnecting,
         name: this.trainer.name,
         hasControl: this.trainer.hasControl,
         passive: this.passiveMode,
         simulated: !this.trainer.connected && this.simulator.running,
       },
-      hr:      { connected: this.hrMonitor.connected, name: this.hrMonitor.name, simulated: !this.hrMonitor.connected && this.simulator.running },
-      power:   { connected: this.powerMeter.connected, name: this.powerMeter.name, simulated: false },
-      csc:     { connected: this.cscSensor.connected, name: this.cscSensor.name, simulated: false },
+      hr:      { connected: this.hrMonitor.connected, reconnecting: this.hrMonitor.reconnecting, name: this.hrMonitor.name, simulated: !this.hrMonitor.connected && this.simulator.running },
+      power:   { connected: this.powerMeter.connected, reconnecting: this.powerMeter.reconnecting, name: this.powerMeter.name, simulated: false },
+      csc:     { connected: this.cscSensor.connected, reconnecting: this.cscSensor.reconnecting, name: this.cscSensor.name, simulated: false },
       shifter: {
         connected: this.shifter.connected || this.shifter2.connected,
+        reconnecting: this.shifter.reconnecting || this.shifter2.reconnecting,
         primaryConnected: this.shifter.connected,
         secondConnected: this.shifter2.connected,
         name: this.shifter.connected ? this.shifter.name : this.shifter2.name,
@@ -175,6 +282,7 @@ export class DeviceManager {
       },
       riser: {
         connected: this.riser.connected,
+        reconnecting: this.riser.reconnecting,
         name: this.riser.name,
         gradePct: this.riser.currentGradePct,
       },

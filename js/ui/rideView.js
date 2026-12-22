@@ -30,6 +30,27 @@ export class RideView {
     this.app = app;
     this._mounted = false;
     this._els = {};
+    this._rafId = null;
+    this._pendingChartRedraw = false;
+    this._lastChartDrawAt = 0;
+    this._lastCassetteKey = '';
+  }
+
+  /**
+   * Coalesce high-frequency BLE packet renders onto animation frames so
+   * multi-sensor telemetry never redraws Canvas charts 6-10x per second.
+   */
+  scheduleRender({ redrawCharts = false } = {}) {
+    if (!this._mounted) return;
+    if (redrawCharts) this._pendingChartRedraw = true;
+    if (this._rafId != null) return;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+    this._rafId = raf(() => {
+      this._rafId = null;
+      const forceCharts = this._pendingChartRedraw;
+      this._pendingChartRedraw = false;
+      this.render({ forceCharts });
+    });
   }
 
   mount() {
@@ -515,8 +536,13 @@ export class RideView {
     e.simStop.addEventListener('click', () => this.app.devices.toggleSimulator(false));
   }
 
-  render() {
+  render({ forceCharts = true } = {}) {
     if (!this._mounted) return;
+    const now = Date.now();
+    const shouldDrawCharts = forceCharts || (now - this._lastChartDrawAt >= 500);
+    if (shouldDrawCharts) {
+      this._lastChartDrawAt = now;
+    }
     const e = this._els;
     const { settings, ride, devices, workoutEngine, routeEngine } = this.app;
     const tel = devices.telemetry;
@@ -655,23 +681,29 @@ export class RideView {
       }
       e.gearPresetSelect.value = g.presetId;
 
-      // Render cassette/gear cog bars (or clean riser badge in Physical Cassette mode)
-      if (isPhysical) {
-        e.cassetteBars.innerHTML = `<span class="badge" style="background:rgba(56,189,248,0.14);color:var(--accent);font-size:11px;padding:4px 8px">⛰️ KICKR CLIMB / Rizer Ready</span>`;
-      } else {
-        const count = g.rearCount;
-        let barsHtml = '';
-        for (let i = 0; i < count; i++) {
-          const hPct = 100 - (i / Math.max(1, count - 1)) * 68;
-          const active = i === g.rearPosition - 1 ? 'active' : '';
-          barsHtml += `<span class="cassette-cog ${active}" style="height:${hPct.toFixed(0)}%"></span>`;
+      // Render cassette/gear cog bars ONLY when gear/preset changes
+      const cassetteKey = `${g.presetId}:${g.style}:${g.rearPosition}:${g.rearCount}`;
+      if (this._lastCassetteKey !== cassetteKey) {
+        this._lastCassetteKey = cassetteKey;
+        if (isPhysical) {
+          e.cassetteBars.innerHTML = `<span class="badge" style="background:rgba(56,189,248,0.14);color:var(--accent);font-size:11px;padding:4px 8px">⛰️ KICKR CLIMB / Rizer Ready</span>`;
+        } else {
+          const count = g.rearCount;
+          let barsHtml = '';
+          for (let i = 0; i < count; i++) {
+            const hPct = 100 - (i / Math.max(1, count - 1)) * 68;
+            const active = i === g.rearPosition - 1 ? 'active' : '';
+            barsHtml += `<span class="cassette-cog ${active}" style="height:${hPct.toFixed(0)}%"></span>`;
+          }
+          e.cassetteBars.innerHTML = barsHtml;
         }
-        e.cassetteBars.innerHTML = barsHtml;
       }
 
       e.routeChartTitle.textContent = `Elevation Profile — ${rState.route.name}`;
-      drawRouteElevationLive(e.routeEleCanvas, { route: rState.route, distanceM: rState.distanceM, units });
-      drawRouteMinimap(e.routeMapCanvas, { route: rState.route, distanceM: rState.distanceM });
+      if (shouldDrawCharts) {
+        drawRouteElevationLive(e.routeEleCanvas, { route: rState.route, distanceM: rState.distanceM, units });
+        drawRouteMinimap(e.routeMapCanvas, { route: rState.route, distanceM: rState.distanceM });
+      }
     } else {
       e.routeHud.classList.add('hidden');
       e.gearboxPanel.classList.add('hidden');
@@ -790,26 +822,30 @@ export class RideView {
 
     e.simStrip.classList.toggle('hidden', !devices.simulator.running);
 
-    // Main Telemetry Chart
+    // Main Telemetry Chart (throttled on high-frequency BLE packets)
     if (hasWorkout) {
       e.chartTitle.textContent = `Workout Profile & Live Trace — ${workoutEngine.workout.name}`;
-      drawWorkoutLiveChart(e.chartCanvas, {
-        segments: workoutEngine.segments,
-        totalDuration: workoutEngine.totalDuration,
-        elapsedSec: workoutEngine.elapsedSec,
-        samples: ride.samples,
-        ftp,
-        maxHr,
-        biasPct: workoutEngine.biasPct,
-      });
+      if (shouldDrawCharts) {
+        drawWorkoutLiveChart(e.chartCanvas, {
+          segments: workoutEngine.segments,
+          totalDuration: workoutEngine.totalDuration,
+          elapsedSec: workoutEngine.elapsedSec,
+          samples: ride.samples,
+          ftp,
+          maxHr,
+          biasPct: workoutEngine.biasPct,
+        });
+      }
     } else {
       e.chartTitle.textContent = 'Live Telemetry (3-Minute Rolling Window)';
-      drawLiveRollingChart(e.chartCanvas, {
-        buffer: this.app.rollingBuffer,
-        ftp,
-        maxHr,
-        targetWatts: devices.mode === 'erg' && !hasRoute ? devices.targetPower : 0,
-      });
+      if (shouldDrawCharts) {
+        drawLiveRollingChart(e.chartCanvas, {
+          buffer: this.app.rollingBuffer,
+          ftp,
+          maxHr,
+          targetWatts: devices.mode === 'erg' && !hasRoute ? devices.targetPower : 0,
+        });
+      }
     }
   }
 }

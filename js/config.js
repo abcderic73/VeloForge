@@ -54,6 +54,38 @@ export const HR_ZONES = [
   { id: 5, key: 'Z5', name: 'VO2 Max',   minPct: 91, maxPct: 100, color: '#ef4444' },
 ];
 
+export const CONTROLLER_ACTIONS = [
+  { id: 'shiftUp',   label: 'Shift Up (+1 cog / +2% ERG)' },
+  { id: 'shiftDown', label: 'Shift Down (−1 cog / −2% ERG)' },
+  { id: 'frontRing', label: 'Change Chainring (2×12) / Skip Interval' },
+  { id: 'pause',     label: 'Pause / Resume Ride' },
+  { id: 'none',      label: 'Unassigned (Ignore)' },
+];
+
+export const DEFAULT_CONTROLLER_BUTTON_MAP = {
+  // Left pod (Arrows + Left Paddle)
+  SHFT_UP_L: 'shiftDown',
+  SHFT_DN_L: 'shiftDown',
+  UP:        'shiftUp',
+  DOWN:      'shiftDown',
+  LEFT:      'frontRing',
+  RIGHT:     'frontRing',
+  // Right pod (Letters + Right Paddle)
+  SHFT_UP_R: 'shiftUp',
+  SHFT_DN_R: 'shiftDown',
+  Y:         'shiftUp',
+  B:         'shiftDown',
+  A:         'frontRing',
+  Z:         'pause',
+  // Zwift Ride / Play extra buttons & Click v1
+  POWERUP_L: 'frontRing',
+  POWERUP_R: 'frontRing',
+  ONOFF_L:   'pause',
+  ONOFF_R:   'pause',
+  PLUS:      'shiftUp',
+  MINUS:     'shiftDown',
+};
+
 export const DEFAULT_SETTINGS = {
   firstName: '',
   ftp: 250,
@@ -70,6 +102,7 @@ export const DEFAULT_SETTINGS = {
   virtualGearPreset: 'zwift-24', // zwift-24 | sram-flat | sram-rolling | sram-climbing
   trainerDifficultyPct: 50,   // 0..100% road gradient scaling for GPX simulation
   speedSource: 'virtual',     // 'virtual' (power-based physics) | 'sensor' (raw trainer/wheel speed)
+  controllerButtonMap: { ...DEFAULT_CONTROLLER_BUTTON_MAP },
   stravaAutoUpload: true,     // Automatically upload saved rides to Strava when connected
   stravaIncludeGps: true,     // Export GPX route rides to Strava as Virtual Rides with map
   intervalsAutoSync: true,    // Auto-sync upcoming 7-day planned cycling workouts from Intervals.icu

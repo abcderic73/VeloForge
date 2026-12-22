@@ -7,10 +7,13 @@
 // ============================================================================
 
 import { BLE_UUIDS } from '../config.js';
+import { BleAutoReconnector } from './reconnect.js';
 
 export class GradeRiserDriver {
-  constructor({ onDisconnect, onLog } = {}) {
+  constructor({ onDisconnect, onReconnecting, onReconnect, onLog } = {}) {
     this.onDisconnect = onDisconnect || (() => {});
+    this.onReconnecting = onReconnecting || (() => {});
+    this.onReconnect = onReconnect || (() => {});
     this.onLog = onLog || (() => {});
 
     this.device = null;
@@ -19,11 +22,30 @@ export class GradeRiserDriver {
     this.controlPoint = null;
 
     this.connected = false;
+    this.reconnecting = false;
+    this._manualDisconnect = false;
     this.currentGradePct = 0;
 
     this._writeQueue = Promise.resolve();
     this._onDisconnectedBound = () => this._handleDisconnect();
     this._onControlResponseBound = (e) => this._parseControlResponse(e.target.value);
+    this._reconnector = new BleAutoReconnector({
+      label: 'RISER',
+      attemptConnect: () => this._setupGatt(this.device),
+      onAttempt: (info) => {
+        this.reconnecting = true;
+        this.onReconnecting(info);
+      },
+      onSuccess: () => {
+        this.reconnecting = false;
+        this.onReconnect();
+      },
+      onGiveUp: () => {
+        this.reconnecting = false;
+        this.onDisconnect();
+      },
+      onLog: (msg) => this.onLog(msg),
+    });
   }
 
   get name() {
@@ -34,6 +56,10 @@ export class GradeRiserDriver {
     if (!navigator.bluetooth) {
       throw new Error('Web Bluetooth is not supported in this browser. Use Chrome, Edge, or Brave.');
     }
+
+    if (this.device) this.disconnect();
+    this._manualDisconnect = false;
+    this._reconnector.cancel();
 
     this.onLog('[RISER] Opening Bluetooth picker (FTMS 0x1826 Grade Riser)...');
 
@@ -50,12 +76,19 @@ export class GradeRiserDriver {
 
     this.device = device;
     this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
+    this.currentGradePct = 0;
+    await this._setupGatt(device);
+    return this.name;
+  }
 
+  async _setupGatt(device) {
+    if (!device) throw new Error('No Bluetooth device handle.');
     this.server = await device.gatt.connect();
     this.service = await this.server.getPrimaryService(BLE_UUIDS.FTMS_SERVICE);
     this.controlPoint = await this.service.getCharacteristic(BLE_UUIDS.FTMS_CONTROL_POINT);
 
     try {
+      this.controlPoint.removeEventListener('characteristicvaluechanged', this._onControlResponseBound);
       this.controlPoint.addEventListener('characteristicvaluechanged', this._onControlResponseBound);
       await this.controlPoint.startNotifications();
     } catch {
@@ -67,9 +100,8 @@ export class GradeRiserDriver {
     await this._sendCommand(new Uint8Array([0x07]));
 
     this.connected = true;
-    this.currentGradePct = 0;
+    this.reconnecting = false;
     this.onLog(`[RISER] Connected to "${this.name}" — ready for pure road gradient (-10% to +20%).`);
-    return this.name;
   }
 
   async setGrade(gradePct) {
@@ -95,13 +127,19 @@ export class GradeRiserDriver {
   }
 
   disconnect() {
+    this._manualDisconnect = true;
+    this._reconnector.cancel();
     const wasConnected = this.connected && this.controlPoint && this.device?.gatt?.connected;
     if (wasConnected) {
       // Best-effort level back to 0% before releasing GATT
       this.setGrade(0).catch(() => {});
     }
     this.connected = false;
+    this.reconnecting = false;
     this.currentGradePct = 0;
+    if (this.controlPoint) {
+      try { this.controlPoint.removeEventListener('characteristicvaluechanged', this._onControlResponseBound); } catch {}
+    }
     if (this.device) {
       this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
       if (this.device.gatt?.connected) {
@@ -116,6 +154,11 @@ export class GradeRiserDriver {
 
   _handleDisconnect() {
     this.connected = false;
+    if (!this._manualDisconnect && this.device) {
+      this._reconnector.start();
+      return;
+    }
+    this.reconnecting = false;
     this.currentGradePct = 0;
     this.onDisconnect();
   }
