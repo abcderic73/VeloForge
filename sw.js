@@ -4,7 +4,7 @@
 // online), falling back seamlessly to cached files when offline.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v31';
+const CACHE_NAME = 'veloforge-v32';
 
 const APP_ASSETS = [
   './',
@@ -18,6 +18,8 @@ const APP_ASSETS = [
   './js/app.js',
   './js/changelog.js',
   './js/config.js',
+  './js/desktopBridge.js',
+  './js/pwa.js',
   './js/ble/deviceManager.js',
   './js/ble/ftms.js',
   './js/ble/reconnect.js',
@@ -40,6 +42,7 @@ const APP_ASSETS = [
   './js/ui/builderView.js',
   './js/ui/historyView.js',
   './js/ui/homeView.js',
+  './js/ui/modals.js',
   './js/ui/rideView.js',
   './js/ui/routesView.js',
   './js/ui/sensorsView.js',
