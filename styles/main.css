@@ -265,7 +265,7 @@ button, input, select, textarea {
   justify-content: center;
 }
 
-/* ---------- Full-Screen Ride Cockpit Mode (Sidebar Hidden + Large Scale) ---------- */
+/* ---------- Full-Screen Ride Cockpit Mode (Sidebar Hidden + Single-Screen Fit) ---------- */
 .app-shell.ride-focus {
   grid-template-columns: 1fr;
 }
@@ -275,7 +275,11 @@ button, input, select, textarea {
 }
 
 .app-shell.ride-focus .topbar {
-  padding: 8px 20px;
+  padding: 6px 18px;
+}
+
+.app-shell.ride-focus .view-title {
+  font-size: 16px;
 }
 
 .app-shell.ride-focus #install-menu {
@@ -284,31 +288,37 @@ button, input, select, textarea {
 
 .app-shell.ride-focus .views-container {
   max-width: none;
-  padding: 14px 22px 26px;
+  padding: 8px 18px 12px;
 }
 
 .app-shell.ride-focus .ride-layout {
-  gap: 16px;
+  gap: 8px;
 }
 
 .app-shell.ride-focus .ride-header-bar {
-  padding: 12px 18px;
+  padding: 8px 14px;
+  gap: 10px;
 }
 
 .app-shell.ride-focus .ride-workout-title {
-  font-size: 20px;
+  font-size: 17px;
 }
 
 .app-shell.ride-focus .ride-workout-meta {
+  display: none;
+}
+
+.app-shell.ride-focus .ride-transport .btn-lg {
+  padding: 8px 16px;
   font-size: 13px;
 }
 
 .app-shell.ride-focus .metrics-hero {
-  gap: 16px;
+  gap: 10px;
 }
 
 .app-shell.ride-focus .metric-card {
-  padding: 18px 20px;
+  padding: 10px 14px;
 }
 
 .app-shell.ride-focus .metric-card::before {
@@ -316,115 +326,212 @@ button, input, select, textarea {
 }
 
 .app-shell.ride-focus .metric-label-row {
-  font-size: 13px;
+  font-size: 11.5px;
+}
+
+.app-shell.ride-focus .metric-value-row {
+  margin: 2px 0;
 }
 
 .app-shell.ride-focus .metric-value {
-  font-size: clamp(56px, 5.2vw, 84px);
+  font-size: clamp(44px, 4.4vw, 68px);
 }
 
 .app-shell.ride-focus .metric-unit {
-  font-size: 18px;
-}
-
-.app-shell.ride-focus .metric-sub {
-  font-size: 14px;
-}
-
-.app-shell.ride-focus .zone-pill {
-  font-size: 13px;
-  padding: 3px 9px;
-}
-
-.app-shell.ride-focus .metrics-strip {
-  gap: 12px;
-}
-
-.app-shell.ride-focus .mini-stat {
-  padding: 12px 14px;
-}
-
-.app-shell.ride-focus .mini-stat-label {
-  font-size: 12px;
-}
-
-.app-shell.ride-focus .mini-stat-value {
-  font-size: 23px;
-}
-
-.app-shell.ride-focus .interval-banner {
-  padding: 16px 22px;
-}
-
-.app-shell.ride-focus .interval-now-name {
-  font-size: 20px;
-}
-
-.app-shell.ride-focus .interval-message {
   font-size: 15px;
 }
 
-.app-shell.ride-focus .interval-countdown {
-  font-size: clamp(38px, 3.6vw, 56px);
+.app-shell.ride-focus .metric-sub {
+  font-size: 12.5px;
 }
 
-.app-shell.ride-focus .interval-next {
-  font-size: 14px;
+.app-shell.ride-focus .zone-pill {
+  font-size: 11.5px;
+  padding: 2px 8px;
 }
 
-.app-shell.ride-focus .route-hud {
-  padding: 16px 22px;
+.app-shell.ride-focus .metrics-strip {
+  gap: 8px;
 }
 
-.app-shell.ride-focus .grade-badge-val {
-  font-size: clamp(36px, 3.4vw, 52px);
+.app-shell.ride-focus .mini-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 11px;
 }
 
-.app-shell.ride-focus .route-hud-stat-label {
-  font-size: 11px;
+.app-shell.ride-focus .mini-stat-label {
+  font-size: 10.5px;
 }
 
-.app-shell.ride-focus .route-hud-stat-val {
-  font-size: 22px;
+.app-shell.ride-focus .mini-stat-value {
+  font-size: 17px;
+  margin-top: 0;
 }
 
-.app-shell.ride-focus .gearbox-panel {
-  padding: 14px 20px;
+.app-shell.ride-focus .interval-banner {
+  padding: 8px 16px;
+  gap: 14px;
 }
 
-.app-shell.ride-focus .gear-readout-primary {
-  font-size: 28px;
+.app-shell.ride-focus .interval-now-name {
+  font-size: 16px;
 }
 
-.app-shell.ride-focus .gear-readout-sub {
+.app-shell.ride-focus .interval-message {
   font-size: 13px;
 }
 
+.app-shell.ride-focus .interval-countdown {
+  font-size: clamp(30px, 3vw, 44px);
+}
+
+.app-shell.ride-focus .interval-next {
+  font-size: 12.5px;
+}
+
+.app-shell.ride-focus .route-hud {
+  padding: 8px 16px;
+  gap: 14px;
+}
+
+.app-shell.ride-focus .grade-badge-big {
+  padding: 5px 12px;
+}
+
+.app-shell.ride-focus .grade-badge-val {
+  font-size: clamp(26px, 2.8vw, 38px);
+}
+
+.app-shell.ride-focus .route-hud-stat-label {
+  font-size: 10px;
+}
+
+.app-shell.ride-focus .route-hud-stat-val {
+  font-size: 17px;
+}
+
+.app-shell.ride-focus .gearbox-panel {
+  padding: 7px 14px;
+  gap: 12px;
+}
+
+.app-shell.ride-focus .gear-readout-box {
+  padding: 5px 11px;
+}
+
+.app-shell.ride-focus .gear-readout-primary {
+  font-size: 22px;
+}
+
+.app-shell.ride-focus .gear-readout-sub {
+  font-size: 11.5px;
+}
+
 .app-shell.ride-focus .control-bar {
-  padding: 14px 20px;
+  padding: 8px 14px;
+  gap: 12px;
 }
 
 .app-shell.ride-focus .stepper-readout {
-  min-width: 128px;
-  font-size: 20px;
-  padding: 7px 12px;
+  min-width: 114px;
+  font-size: 17px;
+  padding: 5px 10px;
 }
 
 .app-shell.ride-focus .control-stepper .btn {
-  padding: 9px 14px;
-  font-size: 14px;
+  padding: 6px 11px;
+  font-size: 13px;
 }
 
-.app-shell.ride-focus .chart-wrap {
-  height: clamp(260px, 28vh, 380px);
+.app-shell.ride-focus .sim-strip {
+  padding: 7px 14px;
 }
 
-.app-shell.ride-focus .chart-wrap.tall {
-  height: clamp(290px, 34vh, 440px);
+.app-shell.ride-focus .chart-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 14px 10px;
+}
+
+.app-shell.ride-focus .chart-card .card-header {
+  margin-bottom: 4px !important;
+  flex-shrink: 0;
 }
 
 .app-shell.ride-focus .route-charts-grid {
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: 1fr 300px;
+  gap: 10px;
+}
+
+/* Fit the entire Ride Cockpit cleanly inside 100vh with zero scrolling on desktop/laptop screens */
+@media (min-width: 821px) and (min-height: 620px) {
+  .app-shell.ride-focus {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .app-shell.ride-focus .main-area {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell.ride-focus .views-container {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .app-shell.ride-focus #view-ride.active {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app-shell.ride-focus .ride-layout {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .app-shell.ride-focus .ride-header-bar,
+  .app-shell.ride-focus .today-planned-banner,
+  .app-shell.ride-focus .interval-banner,
+  .app-shell.ride-focus .route-hud,
+  .app-shell.ride-focus .gearbox-panel,
+  .app-shell.ride-focus .metrics-hero,
+  .app-shell.ride-focus .metrics-strip,
+  .app-shell.ride-focus .control-bar,
+  .app-shell.ride-focus .sim-strip {
+    flex-shrink: 0;
+  }
+
+  .app-shell.ride-focus .route-charts-grid {
+    flex: 1.05;
+    min-height: 120px;
+  }
+
+  .app-shell.ride-focus .route-charts-grid > .chart-card {
+    height: 100%;
+  }
+
+  .app-shell.ride-focus .ride-layout > .chart-card {
+    flex: 1;
+    min-height: 120px;
+  }
+
+  .app-shell.ride-focus .chart-wrap,
+  .app-shell.ride-focus .chart-wrap.tall {
+    flex: 1;
+    min-height: 85px;
+    height: auto;
+  }
 }
 
 .sidebar {
