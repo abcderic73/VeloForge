@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="styles/main.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="app-shell">
     <!-- Sidebar Navigation -->
     <aside class="sidebar" id="sidebar">
       <div class="brand">
@@ -21,7 +21,7 @@
             <circle cx="22" cy="11" r="2.5" fill="#22c55e"/>
           </svg>
         </div>
-        <div>
+        <div class="brand-text">
           <div class="brand-name">
             <span>VeloForge</span>
             <button class="version-chip" id="btn-changelog" type="button" title="View What's New & Changelog">
@@ -34,58 +34,60 @@
       </div>
 
       <nav class="nav-list" aria-label="Main navigation">
-        <button class="nav-btn active" data-view="home">
+        <button class="nav-btn active" data-view="home" title="Home">
           <span class="nav-icon">🏠</span>
-          <span>Home</span>
+          <span class="nav-label">Home</span>
         </button>
-        <button class="nav-btn" data-view="ride">
+        <button class="nav-btn" data-view="ride" title="Ride Dashboard">
           <span class="nav-icon">⚡</span>
-          <span>Ride</span>
+          <span class="nav-label">Ride</span>
         </button>
-        <button class="nav-btn" data-view="workouts">
+        <button class="nav-btn" data-view="workouts" title="Workout Library">
           <span class="nav-icon">📊</span>
-          <span>Workouts</span>
+          <span class="nav-label">Workouts</span>
         </button>
-        <button class="nav-btn" data-view="routes">
+        <button class="nav-btn" data-view="routes" title="Route Simulation (GPX)">
           <span class="nav-icon">🗺️</span>
-          <span>Routes</span>
+          <span class="nav-label">Routes</span>
         </button>
-        <button class="nav-btn" data-view="builder">
+        <button class="nav-btn" data-view="builder" title="Workout Builder">
           <span class="nav-icon">🛠️</span>
-          <span>Builder</span>
+          <span class="nav-label">Builder</span>
         </button>
-        <button class="nav-btn" data-view="history">
+        <button class="nav-btn" data-view="history" title="Ride History">
           <span class="nav-icon">📁</span>
-          <span>History</span>
+          <span class="nav-label">History</span>
         </button>
-        <button class="nav-btn" data-view="sensors">
+        <button class="nav-btn" data-view="sensors" title="Sensors & Simulator">
           <span class="nav-icon">📡</span>
-          <span>Sensors</span>
+          <span class="nav-label">Sensors</span>
           <span class="nav-badge" id="nav-sensor-count">0</span>
         </button>
-        <button class="nav-btn" data-view="settings">
+        <button class="nav-btn" data-view="settings" title="Settings & Zones">
           <span class="nav-icon">⚙️</span>
-          <span>Settings</span>
+          <span class="nav-label">Settings</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <button class="status-pill account-pill" id="sidebar-account-btn" title="Sign in or create a free account to sync across devices">
           <span class="dot" id="sidebar-account-dot"></span>
-          <span id="sidebar-account-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Sign In / Sync</span>
+          <span class="rail-icon" aria-hidden="true">👤</span>
+          <span class="sidebar-label" id="sidebar-account-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Sign In / Sync</span>
         </button>
         <div class="status-pill" id="sidebar-sim-pill" title="Toggle virtual trainer simulator">
           <span class="dot" id="sidebar-sim-dot"></span>
-          <span id="sidebar-sim-label">Simulator Off</span>
+          <span class="rail-icon" aria-hidden="true">🎮</span>
+          <span class="sidebar-label" id="sidebar-sim-label">Simulator Off</span>
         </div>
         <div class="ftp-chip" id="sidebar-ftp-chip">FTP: 250 W</div>
         <button class="feedback-pill" id="sidebar-feedback-btn" type="button" title="Report a bug, sensor issue, or feature idea (no GitHub account required)">
           <span>💬</span>
-          <span>Send Feedback</span>
+          <span class="sidebar-label">Send Feedback</span>
         </button>
         <a class="coffee-pill" href="https://buymeacoffee.com/veloforge" target="_blank" rel="noopener" title="VeloForge is 100% free — buy me a coffee to support development!">
           <span>☕</span>
-          <span>Buy Me a Coffee</span>
+          <span class="sidebar-label">Buy Me a Coffee</span>
         </a>
       </div>
     </aside>
@@ -95,6 +97,11 @@
       <!-- Top Bar -->
       <header class="topbar">
         <div class="topbar-left">
+          <button class="sidebar-toggle-btn" id="btn-sidebar-toggle" type="button" aria-label="Toggle sidebar menu" aria-expanded="true" title="Collapse sidebar to icon rail (B)">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+              <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </button>
           <h1 class="view-title" id="view-title">Home</h1>
           <span class="recording-badge hidden" id="topbar-rec-badge">
             <span class="rec-dot"></span>

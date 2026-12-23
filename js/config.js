@@ -96,6 +96,7 @@ export const DEFAULT_SETTINGS = {
   powerSmoothingSec: 3,       // 1, 3, or 10
   audioCues: true,
   wakeLock: true,
+  autoRideFocus: true,        // Auto-hide sidebar & scale up Ride Cockpit on Start Ride
   units: 'metric',            // metric (km/h) or imperial (mph)
   theme: 'dark',              // 'dark' | 'light'
   passiveDualRecord: false,   // Read-only FTMS mode for dual-recording alongside Zwift

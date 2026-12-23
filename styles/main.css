@@ -174,6 +174,259 @@ button, input, select, textarea {
   min-height: 100vh;
 }
 
+.sidebar-toggle-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-1);
+  color: var(--text-1);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.sidebar-toggle-btn:hover {
+  background: var(--bg-2);
+  border-color: var(--border-strong);
+  color: var(--text-0);
+}
+
+/* ---------- Collapsible Icon-Only Sidebar Rail ---------- */
+.app-shell.sidebar-collapsed {
+  grid-template-columns: 68px 1fr;
+}
+
+.app-shell.sidebar-collapsed .sidebar {
+  padding: 16px 8px;
+  align-items: center;
+}
+
+.app-shell.sidebar-collapsed .brand {
+  justify-content: center;
+  padding: 4px 0 16px;
+  width: 100%;
+}
+
+.app-shell.sidebar-collapsed .brand-text,
+.app-shell.sidebar-collapsed .nav-label,
+.app-shell.sidebar-collapsed .sidebar-label,
+.app-shell.sidebar-collapsed .ftp-chip {
+  display: none;
+}
+
+.app-shell.sidebar-collapsed .nav-list {
+  width: 100%;
+  align-items: center;
+}
+
+.app-shell.sidebar-collapsed .nav-btn {
+  position: relative;
+  justify-content: center;
+  padding: 10px 0;
+  width: 48px;
+  height: 44px;
+}
+
+.app-shell.sidebar-collapsed .nav-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin-left: 0;
+  padding: 1px 5px;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.app-shell.sidebar-collapsed .sidebar-footer {
+  width: 100%;
+  align-items: center;
+}
+
+.rail-icon {
+  display: none;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.app-shell.sidebar-collapsed .rail-icon {
+  display: inline;
+}
+
+.app-shell.sidebar-collapsed .status-pill,
+.app-shell.sidebar-collapsed .feedback-pill,
+.app-shell.sidebar-collapsed .coffee-pill {
+  width: 44px;
+  height: 38px;
+  padding: 0;
+  gap: 4px;
+  justify-content: center;
+}
+
+/* ---------- Full-Screen Ride Cockpit Mode (Sidebar Hidden + Large Scale) ---------- */
+.app-shell.ride-focus {
+  grid-template-columns: 1fr;
+}
+
+.app-shell.ride-focus .sidebar {
+  display: none;
+}
+
+.app-shell.ride-focus .topbar {
+  padding: 8px 20px;
+}
+
+.app-shell.ride-focus #install-menu {
+  display: none !important;
+}
+
+.app-shell.ride-focus .views-container {
+  max-width: none;
+  padding: 14px 22px 26px;
+}
+
+.app-shell.ride-focus .ride-layout {
+  gap: 16px;
+}
+
+.app-shell.ride-focus .ride-header-bar {
+  padding: 12px 18px;
+}
+
+.app-shell.ride-focus .ride-workout-title {
+  font-size: 20px;
+}
+
+.app-shell.ride-focus .ride-workout-meta {
+  font-size: 13px;
+}
+
+.app-shell.ride-focus .metrics-hero {
+  gap: 16px;
+}
+
+.app-shell.ride-focus .metric-card {
+  padding: 18px 20px;
+}
+
+.app-shell.ride-focus .metric-card::before {
+  height: 4px;
+}
+
+.app-shell.ride-focus .metric-label-row {
+  font-size: 13px;
+}
+
+.app-shell.ride-focus .metric-value {
+  font-size: clamp(56px, 5.2vw, 84px);
+}
+
+.app-shell.ride-focus .metric-unit {
+  font-size: 18px;
+}
+
+.app-shell.ride-focus .metric-sub {
+  font-size: 14px;
+}
+
+.app-shell.ride-focus .zone-pill {
+  font-size: 13px;
+  padding: 3px 9px;
+}
+
+.app-shell.ride-focus .metrics-strip {
+  gap: 12px;
+}
+
+.app-shell.ride-focus .mini-stat {
+  padding: 12px 14px;
+}
+
+.app-shell.ride-focus .mini-stat-label {
+  font-size: 12px;
+}
+
+.app-shell.ride-focus .mini-stat-value {
+  font-size: 23px;
+}
+
+.app-shell.ride-focus .interval-banner {
+  padding: 16px 22px;
+}
+
+.app-shell.ride-focus .interval-now-name {
+  font-size: 20px;
+}
+
+.app-shell.ride-focus .interval-message {
+  font-size: 15px;
+}
+
+.app-shell.ride-focus .interval-countdown {
+  font-size: clamp(38px, 3.6vw, 56px);
+}
+
+.app-shell.ride-focus .interval-next {
+  font-size: 14px;
+}
+
+.app-shell.ride-focus .route-hud {
+  padding: 16px 22px;
+}
+
+.app-shell.ride-focus .grade-badge-val {
+  font-size: clamp(36px, 3.4vw, 52px);
+}
+
+.app-shell.ride-focus .route-hud-stat-label {
+  font-size: 11px;
+}
+
+.app-shell.ride-focus .route-hud-stat-val {
+  font-size: 22px;
+}
+
+.app-shell.ride-focus .gearbox-panel {
+  padding: 14px 20px;
+}
+
+.app-shell.ride-focus .gear-readout-primary {
+  font-size: 28px;
+}
+
+.app-shell.ride-focus .gear-readout-sub {
+  font-size: 13px;
+}
+
+.app-shell.ride-focus .control-bar {
+  padding: 14px 20px;
+}
+
+.app-shell.ride-focus .stepper-readout {
+  min-width: 128px;
+  font-size: 20px;
+  padding: 7px 12px;
+}
+
+.app-shell.ride-focus .control-stepper .btn {
+  padding: 9px 14px;
+  font-size: 14px;
+}
+
+.app-shell.ride-focus .chart-wrap {
+  height: clamp(260px, 28vh, 380px);
+}
+
+.app-shell.ride-focus .chart-wrap.tall {
+  height: clamp(290px, 34vh, 440px);
+}
+
+.app-shell.ride-focus .route-charts-grid {
+  grid-template-columns: 1fr 340px;
+}
+
 .sidebar {
   background: var(--bg-1);
   border-right: 1px solid var(--border);
@@ -2245,7 +2498,8 @@ button, input, select, textarea {
   .home-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .route-charts-grid {
+  .route-charts-grid,
+  .app-shell.ride-focus .route-charts-grid {
     grid-template-columns: 1fr;
   }
   .route-hud, .gearbox-panel {
@@ -2282,8 +2536,43 @@ button, input, select, textarea {
   .home-sensor-pills {
     justify-content: flex-start;
   }
-  .app-shell {
+  .app-shell,
+  .app-shell.sidebar-collapsed {
     grid-template-columns: 1fr;
+  }
+  .sidebar-toggle-btn {
+    display: none;
+  }
+  .app-shell.ride-focus .sidebar-toggle-btn {
+    display: inline-grid;
+  }
+  .app-shell.sidebar-collapsed .sidebar {
+    padding: 10px 12px;
+    align-items: center;
+  }
+  .app-shell.sidebar-collapsed .brand-text,
+  .app-shell.sidebar-collapsed .nav-label {
+    display: initial;
+  }
+  .app-shell.sidebar-collapsed .nav-list {
+    width: auto;
+  }
+  .app-shell.sidebar-collapsed .nav-btn {
+    width: auto;
+    height: auto;
+    padding: 8px 10px;
+  }
+  .app-shell.sidebar-collapsed .nav-badge {
+    position: static;
+    margin-left: auto;
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+  .app-shell.ride-focus .route-charts-grid {
+    grid-template-columns: 1fr;
+  }
+  .app-shell.ride-focus .metric-value {
+    font-size: 46px;
   }
   .sidebar {
     position: static;

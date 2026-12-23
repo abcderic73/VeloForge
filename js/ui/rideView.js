@@ -75,6 +75,8 @@ export class RideView {
             <button class="btn btn-ghost btn-sm" id="rv-btn-pick-workout">📊 Workout</button>
             <button class="btn btn-ghost btn-sm" id="rv-btn-pick-route">🗺️ Route</button>
             <button class="btn btn-ghost btn-sm hidden" id="rv-btn-clear-mode">✕ Clear</button>
+            <button class="btn btn-ghost btn-sm" id="rv-btn-cockpit" title="Toggle Full-Screen Ride Cockpit (hides sidebar &amp; scales metrics up)">⛶ Cockpit</button>
+            <button class="btn btn-ghost btn-sm" id="rv-btn-fullscreen" title="Toggle Browser Fullscreen">⤢ Fullscreen</button>
             <button class="btn btn-success btn-lg" id="rv-btn-start">▶ Start Ride</button>
             <button class="btn btn-ghost hidden" id="rv-btn-pause">⏸ Pause</button>
             <button class="btn btn-danger hidden" id="rv-btn-finish">■ Finish & Save</button>
@@ -381,6 +383,8 @@ export class RideView {
       btnPickWorkout: q('rv-btn-pick-workout'),
       btnPickRoute: q('rv-btn-pick-route'),
       btnClearMode: q('rv-btn-clear-mode'),
+      btnCockpit: q('rv-btn-cockpit'),
+      btnFullscreen: q('rv-btn-fullscreen'),
       btnStart: q('rv-btn-start'),
       btnPause: q('rv-btn-pause'),
       btnFinish: q('rv-btn-finish'),
@@ -485,6 +489,8 @@ export class RideView {
       if (today) this.app.loadWorkoutAndGoToRide(today);
     });
     e.btnClearMode.addEventListener('click', () => this.app.clearActiveWorkoutOrRoute());
+    e.btnCockpit.addEventListener('click', () => this.app.setRideFocus(!this.app.rideFocus));
+    e.btnFullscreen.addEventListener('click', () => this.app.toggleFullscreen());
     e.btnStart.addEventListener('click', () => this.app.startOrResumeRide());
     e.btnPause.addEventListener('click', () => this.app.pauseRide());
     e.btnFinish.addEventListener('click', () => this.app.promptFinishRide());
@@ -595,6 +601,16 @@ export class RideView {
       e.btnPause.classList.remove('hidden');
       e.btnFinish.classList.remove('hidden');
     }
+
+    // Hide mode-switch pickers while actively riding in Cockpit mode to keep transport clean
+    e.btnPickWorkout.classList.toggle('hidden', ride.active && this.app.rideFocus);
+    e.btnPickRoute.classList.toggle('hidden', ride.active && this.app.rideFocus);
+    e.btnCockpit.textContent = this.app.rideFocus ? '↙ Exit Cockpit' : '⛶ Cockpit';
+    e.btnCockpit.classList.toggle('btn-primary', this.app.rideFocus);
+    e.btnCockpit.classList.toggle('btn-ghost', !this.app.rideFocus);
+    const isFs = Boolean(document.fullscreenElement);
+    e.btnFullscreen.textContent = isFs ? '⤡ Exit Fullscreen' : '⤢ Fullscreen';
+    e.btnFullscreen.classList.toggle('hidden', !document.fullscreenEnabled && !isFs);
 
     // Today's Planned Workout banner (only when idle in Free Ride)
     const todayPlanned = (!hasWorkout && !hasRoute && !ride.active && this.app.intervals.isConnected && settings.intervalsShowTodayBanner !== false)

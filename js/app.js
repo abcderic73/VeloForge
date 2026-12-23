@@ -124,6 +124,10 @@ class VeloForgeApp {
     this._lastCheckpointSec = 0;
     this._deferredInstallPrompt = null;
     this._onModalClose = null;
+    this.sidebarCollapsed = (() => {
+      try { return localStorage.getItem('veloforge_sidebar_collapsed') === '1'; } catch { return false; }
+    })();
+    this.rideFocus = false;
 
     this.devices = new DeviceManager({
       getSettings: () => this.settings,
@@ -186,6 +190,7 @@ class VeloForgeApp {
     this._bindGlobalUI();
     this._initPwa();
     this.views.ride.mount();
+    this._applyLayoutChrome();
     this._updateChrome();
 
     // Relay desktop OAuth callbacks (Strava / Intervals.icu) from system browser back to VeloForge Desktop
@@ -284,6 +289,14 @@ class VeloForgeApp {
     // Light / Dark theme toggle
     document.getElementById('btn-theme-toggle').addEventListener('click', () => this.toggleTheme());
 
+    // Collapsible Sidebar / Ride Cockpit menu toggle
+    document.getElementById('btn-sidebar-toggle')?.addEventListener('click', () => this.toggleSidebar());
+
+    // Keep fullscreen button label synced if user presses Esc or F11
+    document.addEventListener('fullscreenchange', () => {
+      if (this.currentView === 'ride') this.views.ride.render({ forceCharts: true });
+    });
+
     // Sidebar Account / Cloud Sync button
     const accountBtn = document.getElementById('sidebar-account-btn');
     if (accountBtn) {
@@ -324,8 +337,13 @@ class VeloForgeApp {
         if (e.key === 'Escape') this.closeModal();
         return;
       }
-      if (this.currentView !== 'ride') return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        this.toggleSidebar();
+        return;
+      }
+      if (this.currentView !== 'ride') return;
       if (e.code === 'Space') {
         e.preventDefault();
         if (!this.ride.active || this.ride.paused) this.startOrResumeRide();
@@ -400,6 +418,66 @@ class VeloForgeApp {
     return triggerPwaInstall(this);
   }
 
+  _applyLayoutChrome() {
+    const shell = document.getElementById('app-shell');
+    const toggleBtn = document.getElementById('btn-sidebar-toggle');
+    const focusActive = Boolean(this.rideFocus && this.currentView === 'ride');
+    const railActive = Boolean(this.sidebarCollapsed && !focusActive);
+
+    if (shell) {
+      shell.classList.toggle('ride-focus', focusActive);
+      shell.classList.toggle('sidebar-collapsed', railActive);
+    }
+
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', String(!focusActive && !railActive));
+      toggleBtn.title = focusActive
+        ? 'Show navigation menu (B)'
+        : railActive
+          ? 'Expand sidebar (B)'
+          : 'Collapse sidebar to icon rail (B)';
+    }
+
+    // Re-measure HTML5 Canvas charts after layout width changes
+    requestAnimationFrame(() => {
+      if (this.currentView === 'ride') this.views.ride.render({ forceCharts: true });
+      else if (this.currentView === 'history') this.views.history.render();
+    });
+  }
+
+  toggleSidebar() {
+    // If hidden in Ride Cockpit mode, clicking the menu button reveals the sidebar cleanly
+    if (this.rideFocus && this.currentView === 'ride') {
+      this.rideFocus = false;
+      this._applyLayoutChrome();
+      return;
+    }
+    this.sidebarCollapsed = !this.sidebarCollapsed;
+    try {
+      localStorage.setItem('veloforge_sidebar_collapsed', this.sidebarCollapsed ? '1' : '0');
+    } catch {}
+    this._applyLayoutChrome();
+  }
+
+  setRideFocus(enabled) {
+    const next = Boolean(enabled);
+    if (this.rideFocus === next) return;
+    this.rideFocus = next;
+    this._applyLayoutChrome();
+  }
+
+  async toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      this.toast('Fullscreen is not available in this window.', 'info');
+    }
+  }
+
   navigate(viewName) {
     if (!this.views[viewName]) return;
     this.currentView = viewName;
@@ -412,7 +490,9 @@ class VeloForgeApp {
     });
     document.getElementById('view-title').textContent = VIEW_TITLES[viewName] || 'VeloForge';
 
-    if (viewName === 'ride') this.views.ride.render();
+    this._applyLayoutChrome();
+
+    if (viewName === 'ride') this.views.ride.render({ forceCharts: true });
     else this.views[viewName].render();
   }
 
@@ -890,6 +970,9 @@ class VeloForgeApp {
       } else if (this.devices.mode === 'sim') {
         this.devices.setSimGrade(this.devices.gradePct);
       }
+      if (this.settings.autoRideFocus !== false) {
+        this.setRideFocus(true);
+      }
       this.toast('Ride started!', 'success');
     } else if (this.ride.paused) {
       this.ride.paused = false;
@@ -1266,6 +1349,7 @@ class VeloForgeApp {
     }
     wakeLock.release();
     this.devices.levelRiser().catch(() => {});
+    this.setRideFocus(false);
     this._updateRecordingBadge();
     this.views.ride.render();
   }

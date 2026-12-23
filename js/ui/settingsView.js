@@ -132,6 +132,10 @@ export class SettingsView {
                 <input type="checkbox" id="set-wakelock" ${s.wakeLock ? 'checked' : ''} />
                 Keep screen awake during rides (Wake Lock)
               </label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:500;margin-top:6px;cursor:pointer">
+                <input type="checkbox" id="set-auto-focus" ${s.autoRideFocus !== false ? 'checked' : ''} />
+                Full-screen Ride Cockpit on Start Ride (hides sidebar &amp; enlarges metrics)
+              </label>
             </div>
           </div>
         </div>
@@ -417,6 +421,7 @@ export class SettingsView {
         intervalsSyncFtp: this.container.querySelector('#set-intervals-ftp').checked,
         audioCues: this.container.querySelector('#set-audio').checked,
         wakeLock: this.container.querySelector('#set-wakelock').checked,
+        autoRideFocus: this.container.querySelector('#set-auto-focus').checked,
       };
       await this.app.updateSettings(next);
       this.render();
