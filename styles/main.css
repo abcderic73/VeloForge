@@ -172,6 +172,23 @@ button, input, select, textarea {
   display: grid;
   grid-template-columns: 224px 1fr;
   min-height: 100vh;
+  transition: grid-template-columns 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 7, 18, 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 35;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+
+.app-shell.ride-focus.menu-open .sidebar-backdrop {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .sidebar-toggle-btn {
@@ -194,7 +211,23 @@ button, input, select, textarea {
   color: var(--text-0);
 }
 
-/* ---------- Collapsible Icon-Only Sidebar Rail ---------- */
+/* ---------- Collapsible Icon-Only Sidebar Rail (Smoothly Animated) ---------- */
+.brand-text,
+.nav-label,
+.sidebar-label,
+.ftp-chip {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 180px;
+  opacity: 1;
+  transition: max-width 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, margin 0.22s ease;
+}
+
+.ftp-chip {
+  max-height: 28px;
+  transition: max-height 0.22s ease, opacity 0.18s ease, padding 0.22s ease;
+}
+
 .app-shell.sidebar-collapsed {
   grid-template-columns: 68px 1fr;
 }
@@ -206,15 +239,24 @@ button, input, select, textarea {
 
 .app-shell.sidebar-collapsed .brand {
   justify-content: center;
+  gap: 0;
   padding: 4px 0 16px;
   width: 100%;
 }
 
 .app-shell.sidebar-collapsed .brand-text,
 .app-shell.sidebar-collapsed .nav-label,
-.app-shell.sidebar-collapsed .sidebar-label,
+.app-shell.sidebar-collapsed .sidebar-label {
+  max-width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .app-shell.sidebar-collapsed .ftp-chip {
-  display: none;
+  max-height: 0;
+  opacity: 0;
+  padding: 0;
+  pointer-events: none;
 }
 
 .app-shell.sidebar-collapsed .nav-list {
@@ -225,6 +267,7 @@ button, input, select, textarea {
 .app-shell.sidebar-collapsed .nav-btn {
   position: relative;
   justify-content: center;
+  gap: 0;
   padding: 10px 0;
   width: 48px;
   height: 44px;
@@ -265,13 +308,31 @@ button, input, select, textarea {
   justify-content: center;
 }
 
-/* ---------- Full-Screen Ride Cockpit Mode (Sidebar Hidden + Single-Screen Fit) ---------- */
+/* ---------- Full-Screen Ride Cockpit Mode (Slide-Over Drawer + Single-Screen Fit) ---------- */
 .app-shell.ride-focus {
   grid-template-columns: 1fr;
 }
 
 .app-shell.ride-focus .sidebar {
-  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 224px;
+  height: 100vh;
+  z-index: 45;
+  transform: translateX(-105%);
+  box-shadow: none;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease, visibility 0s linear 0.26s;
+}
+
+.app-shell.ride-focus.menu-open .sidebar {
+  transform: translateX(0);
+  box-shadow: 12px 0 38px rgba(0, 0, 0, 0.48);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease, visibility 0s linear 0s;
 }
 
 .app-shell.ride-focus .topbar {
@@ -544,6 +605,8 @@ button, input, select, textarea {
   top: 0;
   height: 100vh;
   z-index: 20;
+  overflow: hidden;
+  transition: padding 0.25s cubic-bezier(0.22, 1, 0.36, 1), transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand {
@@ -2659,7 +2722,28 @@ button, input, select, textarea {
   }
   .app-shell.sidebar-collapsed .brand-text,
   .app-shell.sidebar-collapsed .nav-label {
-    display: initial;
+    max-width: 180px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .app-shell.ride-focus .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 224px;
+    height: 100vh;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 14px;
+    border-right: 1px solid var(--border);
+    border-bottom: none;
+  }
+  .app-shell.ride-focus .nav-list {
+    flex-direction: column;
+    flex: 1;
+  }
+  .app-shell.ride-focus .sidebar-footer {
+    display: flex;
   }
   .app-shell.sidebar-collapsed .nav-list {
     width: auto;

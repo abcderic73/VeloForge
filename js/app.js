@@ -128,6 +128,9 @@ class VeloForgeApp {
       try { return localStorage.getItem('veloforge_sidebar_collapsed') === '1'; } catch { return false; }
     })();
     this.rideFocus = false;
+    this.cockpitMenuOpen = false;
+    this._enteredFullscreenForCockpit = false;
+    this._layoutChartTimer = null;
 
     this.devices = new DeviceManager({
       getSettings: () => this.settings,
@@ -289,11 +292,21 @@ class VeloForgeApp {
     // Light / Dark theme toggle
     document.getElementById('btn-theme-toggle').addEventListener('click', () => this.toggleTheme());
 
-    // Collapsible Sidebar / Ride Cockpit menu toggle
+    // Collapsible Sidebar / Ride Cockpit slide-over menu toggle
     document.getElementById('btn-sidebar-toggle')?.addEventListener('click', () => this.toggleSidebar());
+    document.getElementById('sidebar-backdrop')?.addEventListener('click', () => this.closeCockpitMenu());
 
-    // Keep fullscreen button label synced if user presses Esc or F11
+    // Keep unified Cockpit + Fullscreen state in sync if user presses Esc to exit browser fullscreen
     document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && this._enteredFullscreenForCockpit) {
+        this._enteredFullscreenForCockpit = false;
+        if (this.rideFocus) {
+          this.rideFocus = false;
+          this.cockpitMenuOpen = false;
+          this._applyLayoutChrome();
+          return;
+        }
+      }
       if (this.currentView === 'ride') this.views.ride.render({ forceCharts: true });
     });
 
@@ -335,6 +348,11 @@ class VeloForgeApp {
       const modalOpen = !document.getElementById('modal-backdrop').classList.contains('hidden');
       if (modalOpen) {
         if (e.key === 'Escape') this.closeModal();
+        return;
+      }
+      if (e.key === 'Escape' && this.cockpitMenuOpen) {
+        e.preventDefault();
+        this.closeCockpitMenu();
         return;
       }
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
@@ -422,33 +440,41 @@ class VeloForgeApp {
     const shell = document.getElementById('app-shell');
     const toggleBtn = document.getElementById('btn-sidebar-toggle');
     const focusActive = Boolean(this.rideFocus && this.currentView === 'ride');
+    const drawerOpen = Boolean(focusActive && this.cockpitMenuOpen);
     const railActive = Boolean(this.sidebarCollapsed && !focusActive);
 
     if (shell) {
       shell.classList.toggle('ride-focus', focusActive);
+      shell.classList.toggle('menu-open', drawerOpen);
       shell.classList.toggle('sidebar-collapsed', railActive);
     }
 
     if (toggleBtn) {
-      toggleBtn.setAttribute('aria-expanded', String(!focusActive && !railActive));
+      toggleBtn.setAttribute('aria-expanded', String(focusActive ? drawerOpen : !railActive));
       toggleBtn.title = focusActive
-        ? 'Show navigation menu (B)'
+        ? (drawerOpen ? 'Close menu (B / Esc)' : 'Open navigation menu (B)')
         : railActive
           ? 'Expand sidebar (B)'
           : 'Collapse sidebar to icon rail (B)';
     }
 
-    // Re-measure HTML5 Canvas charts after layout width changes
-    requestAnimationFrame(() => {
+    // Re-measure HTML5 Canvas charts now and once the smooth sidebar transition settles
+    const redraw = () => {
       if (this.currentView === 'ride') this.views.ride.render({ forceCharts: true });
       else if (this.currentView === 'history') this.views.history.render();
-    });
+    };
+    requestAnimationFrame(redraw);
+    if (this._layoutChartTimer) clearTimeout(this._layoutChartTimer);
+    this._layoutChartTimer = setTimeout(() => {
+      this._layoutChartTimer = null;
+      redraw();
+    }, 270);
   }
 
   toggleSidebar() {
-    // If hidden in Ride Cockpit mode, clicking the menu button reveals the sidebar cleanly
+    // In Ride Cockpit mode, smoothly slide the navigation menu open/closed without exiting Cockpit
     if (this.rideFocus && this.currentView === 'ride') {
-      this.rideFocus = false;
+      this.cockpitMenuOpen = !this.cockpitMenuOpen;
       this._applyLayoutChrome();
       return;
     }
@@ -459,28 +485,45 @@ class VeloForgeApp {
     this._applyLayoutChrome();
   }
 
-  setRideFocus(enabled) {
-    const next = Boolean(enabled);
-    if (this.rideFocus === next) return;
-    this.rideFocus = next;
+  closeCockpitMenu() {
+    if (!this.cockpitMenuOpen) return;
+    this.cockpitMenuOpen = false;
     this._applyLayoutChrome();
   }
 
-  async toggleFullscreen() {
-    try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
+  async setRideFocus(enabled, { fullscreen = false } = {}) {
+    const next = Boolean(enabled);
+    this.rideFocus = next;
+    this.cockpitMenuOpen = false;
+    this._applyLayoutChrome();
+
+    if (next && fullscreen) {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+          this._enteredFullscreenForCockpit = true;
+        }
+      } catch {
+        // Fullscreen may be unavailable or blocked; Cockpit view remains active
       }
-    } catch {
-      this.toast('Fullscreen is not available in this window.', 'info');
+    } else if (!next && document.fullscreenElement) {
+      this._enteredFullscreenForCockpit = false;
+      try {
+        await document.exitFullscreen();
+      } catch {}
+    } else if (!next) {
+      this._enteredFullscreenForCockpit = false;
     }
+  }
+
+  async toggleCockpitFullscreen() {
+    await this.setRideFocus(!this.rideFocus, { fullscreen: !this.rideFocus });
   }
 
   navigate(viewName) {
     if (!this.views[viewName]) return;
     this.currentView = viewName;
+    this.cockpitMenuOpen = false;
 
     document.querySelectorAll('.nav-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.view === viewName);
@@ -971,7 +1014,7 @@ class VeloForgeApp {
         this.devices.setSimGrade(this.devices.gradePct);
       }
       if (this.settings.autoRideFocus !== false) {
-        this.setRideFocus(true);
+        this.setRideFocus(true, { fullscreen: true });
       }
       this.toast('Ride started!', 'success');
     } else if (this.ride.paused) {
