@@ -235,6 +235,22 @@ class StorageDB {
       }
     }
   }
+
+  async clearAllLocalData() {
+    const database = await this.open();
+    const storeNames = ['settings', 'workouts', 'rides', 'routes'].filter((name) =>
+      database.objectStoreNames.contains(name)
+    );
+    if (!storeNames.length) return;
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(storeNames, 'readwrite');
+      for (const name of storeNames) {
+        tx.objectStore(name).clear();
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
 }
 
 export const db = new StorageDB();

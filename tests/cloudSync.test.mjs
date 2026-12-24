@@ -23,6 +23,9 @@ function createMockCloudClient(initialDocs = {}) {
         store.set(ref.path, data);
       }
     },
+    deleteDoc: async (ref) => {
+      store.delete(ref.path);
+    },
     getDocs: async (colRef) => {
       const prefix = `${colRef.path}/`;
       const docs = [];
@@ -103,5 +106,35 @@ describe('CloudSyncClient Two-Way Merge & Deletion Tombstones', () => {
     assert.equal(res.routesToDeleteLocal.length, 0);
     assert.equal(store.get('users/u1/routes/rt-1').deleted, undefined);
     assert.equal(store.get('users/u1/routes/rt-1').name, 'Recreated Route');
+  });
+
+  it('permanently purges all user cloud subcollections and deletes the Firebase Auth account', async () => {
+    const { client, store } = createMockCloudClient({
+      'users/u1/profile/settings': { ftp: 280 },
+      'users/u1/workouts/w-1': { id: 'w-1', name: 'Threshold' },
+      'users/u1/routes/rt-1': { id: 'rt-1', name: 'Climb' },
+      'users/u1/rides/ride-1': { id: 'ride-1', title: 'Morning Ride' },
+      'users/u2/rides/ride-other': { id: 'ride-other', title: 'Other User Ride' },
+    });
+
+    let deletedAuthUser = null;
+    client._sdk.authMod = {
+      deleteUser: async (u) => { deletedAuthUser = u; },
+    };
+    client._auth = { currentUser: { uid: 'u1', email: 'rider@example.com' } };
+    client.init = async () => true;
+
+    const res = await client.deleteAccount();
+
+    assert.equal(res.deletedUid, 'u1');
+    assert.equal(res.deletedDocs, 4);
+    assert.equal(deletedAuthUser?.uid, 'u1');
+    assert.equal(client.isSignedIn, false);
+    assert.equal(store.has('users/u1/profile/settings'), false);
+    assert.equal(store.has('users/u1/workouts/w-1'), false);
+    assert.equal(store.has('users/u1/routes/rt-1'), false);
+    assert.equal(store.has('users/u1/rides/ride-1'), false);
+    // Must not touch any other user's documents
+    assert.equal(store.has('users/u2/rides/ride-other'), true);
   });
 });

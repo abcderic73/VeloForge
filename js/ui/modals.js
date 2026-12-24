@@ -716,3 +716,129 @@ export function openWindowsDownloadModal(app) {
     ],
   });
 }
+
+export function openDeleteAccountModal(app) {
+  if (!app.cloud?.isSignedIn) {
+    app.toast('You are not signed in to a VeloForge cloud account.', 'info');
+    return;
+  }
+
+  const email = app.cloud.user?.email || app.cloud.displayName || 'your account';
+  const providers = app.cloud.getAuthProviders();
+  const hasPasswordProvider = providers.includes('password');
+  const hasGoogleProvider = providers.includes('google.com');
+  let requireReauth = app.cloud.needsRecentReauth();
+  let busy = false;
+
+  const renderModal = (errMsg = '') => {
+    const needsPwInput = requireReauth && hasPasswordProvider;
+    const needsGoogleBtn = requireReauth && hasGoogleProvider && !hasPasswordProvider;
+
+    app.openModal({
+      title: '⚠️ Delete VeloForge Account',
+      bodyHtml: `
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:13px;color:var(--text-1);line-height:1.5">
+          <div style="padding:10px 12px;border-radius:8px;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.35);color:var(--text-0)">
+            <div style="font-weight:700;margin-bottom:4px">This action is permanent and cannot be undone.</div>
+            <div style="font-size:12px;color:var(--text-1)">
+              Deleting <strong>${escHtml(email)}</strong> will permanently erase your VeloForge Firebase login and all cloud-synced athlete settings, custom workouts, uploaded GPX routes, and ride history.
+            </div>
+          </div>
+
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;cursor:pointer;color:var(--text-0)">
+            <input type="checkbox" id="del-acct-clear-local" style="margin-top:2px" />
+            <span>Also delete local data stored on this device (settings, custom workouts, routes &amp; ride history)</span>
+          </label>
+
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;cursor:pointer;color:var(--text-0)">
+            <input type="checkbox" id="del-acct-confirm" style="margin-top:2px" />
+            <span>I understand my VeloForge account and cloud-synced data will be permanently deleted.</span>
+          </label>
+
+          ${needsPwInput ? `
+            <div class="field" style="margin-top:2px">
+              <label for="del-acct-password">Confirm Password to Verify Identity</label>
+              <input class="input" type="password" id="del-acct-password" autocomplete="current-password" placeholder="Enter your account password" />
+            </div>
+          ` : ''}
+
+          ${needsGoogleBtn ? `
+            <div style="font-size:12px;color:var(--text-2);padding:8px 10px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border)">
+              For security, clicking <strong>Permanently Delete Account</strong> will briefly prompt you to verify with Google before completing deletion.
+            </div>
+          ` : ''}
+
+          <div id="del-acct-error" class="${errMsg ? '' : 'hidden'}" style="padding:8px 10px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.4);color:#fca5a5;font-size:12px">
+            ${escHtml(errMsg)}
+          </div>
+        </div>
+      `,
+      footerButtons: [
+        {
+          label: 'Cancel',
+          className: 'btn btn-ghost',
+          onClick: () => { if (!busy) app.closeModal(); },
+        },
+        {
+          label: 'Permanently Delete Account',
+          className: 'btn btn-danger',
+          onClick: async () => {
+            if (busy) return;
+            const confirmed = document.getElementById('del-acct-confirm')?.checked;
+            const clearLocal = Boolean(document.getElementById('del-acct-clear-local')?.checked);
+            const showErr = (msg) => {
+              const el = document.getElementById('del-acct-error');
+              if (!el) return;
+              el.textContent = msg;
+              el.classList.remove('hidden');
+            };
+
+            if (!confirmed) {
+              showErr('Please check the confirmation box first.');
+              return;
+            }
+
+            const pwVal = document.getElementById('del-acct-password')?.value || '';
+            if (needsPwInput && !pwVal) {
+              showErr('Please enter your password to verify your identity.');
+              return;
+            }
+
+            busy = true;
+            const delBtn = document.querySelector('#modal-footer .btn-danger');
+            if (delBtn) {
+              delBtn.disabled = true;
+              delBtn.textContent = 'Deleting account…';
+            }
+
+            try {
+              if (requireReauth) {
+                if (hasPasswordProvider && pwVal) {
+                  await app.cloud.reauthenticateWithPassword(pwVal);
+                } else if (hasGoogleProvider) {
+                  await app.cloud.reauthenticateWithGoogle();
+                }
+              }
+              await app.deleteCloudAccount({ clearLocal });
+              app.closeModal();
+            } catch (err) {
+              busy = false;
+              if (err?.code === 'auth/requires-recent-login') {
+                requireReauth = true;
+                renderModal(friendlyAuthError(err));
+                return;
+              }
+              if (delBtn) {
+                delBtn.disabled = false;
+                delBtn.textContent = 'Permanently Delete Account';
+              }
+              showErr(friendlyAuthError(err));
+            }
+          },
+        },
+      ],
+    });
+  };
+
+  renderModal();
+}

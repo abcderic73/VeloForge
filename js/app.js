@@ -43,6 +43,7 @@ import {
   openChangelogModal,
   openEditRideModal,
   openWindowsDownloadModal,
+  openDeleteAccountModal,
 } from './ui/modals.js';
 import { MiniHudController } from './ui/miniHud.js';
 
@@ -2071,6 +2072,27 @@ class VeloForgeApp {
     this._updateAccountChrome();
     if (this.currentView === 'settings') this.views.settings.render();
     this.toast('Signed out. Your local data remains saved on this device.', 'info');
+  }
+
+  async deleteCloudAccount({ clearLocal = false } = {}) {
+    await this.cloud.deleteAccount();
+    if (clearLocal) {
+      await db.clearAllLocalData();
+      await this.reloadAllFromDb();
+    }
+    this._updateAccountChrome();
+    this._updateChrome();
+    if (this.views[this.currentView]) this.views[this.currentView].render();
+    this.toast(
+      clearLocal
+        ? 'Your VeloForge account, cloud data, and local device data have been permanently deleted.'
+        : 'Your VeloForge account and cloud-synced data have been permanently deleted.',
+      'success'
+    );
+  }
+
+  openDeleteAccountModal() {
+    openDeleteAccountModal(this);
   }
 
   openAuthModal(initialMode = 'signin') {

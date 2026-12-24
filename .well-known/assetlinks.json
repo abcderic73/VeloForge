@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "xyz.veloforge.app",
+      "sha256_cert_fingerprints": [
+        "5D:C0:A1:1C:9D:88:C9:B9:1F:5C:33:79:C3:D7:84:3C:BD:F5:7B:20:A7:AF:90:DC:13:FD:BA:C8:24:09:3D:FF"
+      ]
+    }
+  }
+]

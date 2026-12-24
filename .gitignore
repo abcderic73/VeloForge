@@ -3,6 +3,14 @@ desktop/node_modules/
 desktop/dist/
 desktop/*.log
 
+# Android TWA signing keys & build artifacts (never commit keys or binaries)
+*.keystore
+*.jks
+*.aab
+*.apk
+signing-key-info.txt
+signingKey-readme.txt
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

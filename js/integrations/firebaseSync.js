@@ -89,6 +89,8 @@ export function friendlyAuthError(err) {
       return 'Network error — check your internet connection.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized in Firebase Auth settings yet.';
+    case 'auth/requires-recent-login':
+      return 'For security, please verify your sign-in again before deleting your account.';
     default:
       return err?.message || 'Authentication failed.';
   }
@@ -249,6 +251,112 @@ export class CloudSyncClient {
     await this._sdk.authMod.signOut(this._auth);
     this.lastSyncedAt = null;
     this.lastError = null;
+  }
+
+  getAuthProviders() {
+    const fbUser = this._auth?.currentUser;
+    if (!fbUser || !Array.isArray(fbUser.providerData)) return [];
+    return fbUser.providerData.map((p) => p?.providerId).filter(Boolean);
+  }
+
+  needsRecentReauth() {
+    const lastSignIn = this._auth?.currentUser?.metadata?.lastSignInTime;
+    if (!lastSignIn) return false;
+    const ts = Date.parse(lastSignIn);
+    if (!Number.isFinite(ts)) return false;
+    return Date.now() - ts > 4 * 60 * 1000;
+  }
+
+  async reauthenticateWithPassword(password) {
+    await this._ensureReady();
+    const fbUser = this._auth?.currentUser;
+    if (!fbUser || !fbUser.email) {
+      throw new Error('No signed-in email account to verify.');
+    }
+    const { EmailAuthProvider, reauthenticateWithCredential } = this._sdk.authMod;
+    const cred = EmailAuthProvider.credential(fbUser.email, password);
+    return reauthenticateWithCredential(fbUser, cred);
+  }
+
+  async reauthenticateWithGoogle() {
+    await this._ensureReady();
+    const fbUser = this._auth?.currentUser;
+    if (!fbUser) {
+      throw new Error('No signed-in account to verify.');
+    }
+    const { GoogleAuthProvider, reauthenticateWithPopup, reauthenticateWithCredential } = this._sdk.authMod;
+    if (window.veloforgeDesktop?.signInWithGoogle) {
+      const tokens = await window.veloforgeDesktop.signInWithGoogle();
+      if (!tokens?.idToken && !tokens?.accessToken) {
+        throw new Error('Google verification did not return a valid token.');
+      }
+      const cred = GoogleAuthProvider.credential(tokens.idToken || null, tokens.accessToken || null);
+      return reauthenticateWithCredential(fbUser, cred);
+    }
+    const provider = new GoogleAuthProvider();
+    return reauthenticateWithPopup(fbUser, provider);
+  }
+
+  /**
+   * Permanently delete all Cloud Firestore documents under /users/{uid}/...
+   */
+  async purgeCloudData(uid = this.user?.uid) {
+    if (!uid || !this._db || !this._sdk?.fsMod) return 0;
+    const { doc, collection, getDocs, deleteDoc } = this._sdk.fsMod;
+    let deletedCount = 0;
+
+    const subcollections = ['workouts', 'routes', 'rides'];
+    const snaps = await Promise.all(
+      subcollections.map((sub) => getDocs(collection(this._db, 'users', uid, sub)))
+    );
+
+    const deleteTasks = [];
+    // Delete profile/settings doc
+    deleteTasks.push(
+      deleteDoc(doc(this._db, 'users', uid, 'profile', 'settings'))
+        .then(() => { deletedCount++; })
+        .catch(() => {})
+    );
+
+    snaps.forEach((snap, idx) => {
+      const sub = subcollections[idx];
+      snap.forEach((d) => {
+        deleteTasks.push(
+          deleteDoc(doc(this._db, 'users', uid, sub, d.id))
+            .then(() => { deletedCount++; })
+        );
+      });
+    });
+
+    await Promise.all(deleteTasks);
+
+    // Best-effort cleanup of root user document if present
+    try {
+      await deleteDoc(doc(this._db, 'users', uid));
+    } catch {}
+
+    return deletedCount;
+  }
+
+  /**
+   * Permanently delete the user's cloud-synced data and Firebase Auth account.
+   * Note: Firebase Auth requires recent authentication; if stale, deleteUser throws
+   * auth/requires-recent-login so the caller can prompt re-authentication.
+   */
+  async deleteAccount() {
+    await this._ensureReady();
+    const fbUser = this._auth?.currentUser;
+    if (!fbUser?.uid) {
+      throw new Error('You must be signed in to delete your account.');
+    }
+    const uid = fbUser.uid;
+    const deletedDocs = await this.purgeCloudData(uid);
+    await this._sdk.authMod.deleteUser(fbUser);
+    this.user = null;
+    this.lastSyncedAt = null;
+    this.lastError = null;
+    this.onAuthChange(null);
+    return { deletedUid: uid, deletedDocs };
   }
 
   // ---- Single-item cloud writes (called after local IndexedDB save/delete) ----

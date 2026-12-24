@@ -41,6 +41,7 @@ export class SettingsView {
                   ${cloud.syncing ? 'Syncing…' : '🔄 Sync Now'}
                 </button>
                 <button class="btn btn-ghost btn-sm" id="set-btn-cloud-signout">Sign Out</button>
+                <button class="btn btn-danger btn-sm" id="set-btn-cloud-delete">Delete Account</button>
               ` : `
                 <button class="btn btn-primary btn-sm" id="set-btn-cloud-signin">Sign In</button>
                 <button class="btn btn-ghost btn-sm" id="set-btn-cloud-signup">Create Free Account</button>
@@ -428,6 +429,9 @@ export class SettingsView {
     });
     this.container.querySelector('#set-btn-cloud-signout')?.addEventListener('click', async () => {
       await this.app.signOutCloud();
+    });
+    this.container.querySelector('#set-btn-cloud-delete')?.addEventListener('click', () => {
+      this.app.openDeleteAccountModal();
     });
 
     this.container.querySelector('#set-btn-save').addEventListener('click', async () => {
