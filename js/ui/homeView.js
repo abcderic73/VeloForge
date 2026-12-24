@@ -89,7 +89,7 @@ export class HomeView {
               <span style="margin-left:6px;opacity:0.9">A newer Windows desktop installer is out (currently running v${esc(desktopUpdate.currentVersion)}).</span>
             </div>
             <div style="display:flex;gap:8px;align-items:center">
-              <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">⬇ Download .exe</a>
+              <a class="btn btn-primary btn-sm" id="home-btn-download-exe" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">⬇ Download .exe</a>
               <button type="button" class="btn btn-ghost btn-sm" id="home-btn-dismiss-update">Dismiss</button>
             </div>
           </div>
@@ -310,6 +310,11 @@ export class HomeView {
 
     this.container.querySelector('#home-btn-reconnect-ext')?.addEventListener('click', () => {
       this.app.navigate('settings');
+    });
+
+    this.container.querySelector('#home-btn-download-exe')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.app.openWindowsDownloadModal();
     });
 
     this.container.querySelector('#home-btn-dismiss-update')?.addEventListener('click', () => {

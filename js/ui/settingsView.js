@@ -336,7 +336,7 @@ export class SettingsView {
               </div>
             </div>
             ${this.app.desktopUpdateInfo?.hasUpdate ? `
-              <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
+              <a class="btn btn-primary btn-sm" id="set-btn-download-desktop-update" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
                 ⬇ Download v${esc(this.app.desktopUpdateInfo.latestVersion)} (.exe)
               </a>
             ` : ''}
@@ -358,7 +358,7 @@ export class SettingsView {
                   📱 Install Browser / Mobile App
                 </button>
               ` : ''}
-              <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
+              <a class="btn btn-primary btn-sm" id="set-btn-download-windows" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
                 ⬇ Windows Installer (.exe)
               </a>
             </div>
@@ -572,6 +572,13 @@ export class SettingsView {
 
     this.container.querySelector('#set-btn-install-mobile')?.addEventListener('click', () => {
       this.app.triggerPwaInstall();
+    });
+
+    this.container.querySelectorAll('#set-btn-download-windows, #set-btn-download-desktop-update').forEach((link) => {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.app.openWindowsDownloadModal();
+      });
     });
 
     this.container.querySelector('#set-btn-changelog')?.addEventListener('click', () => {

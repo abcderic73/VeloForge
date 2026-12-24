@@ -99,8 +99,10 @@ export function initPwa(app) {
     toggleDropdown();
   });
 
-  optWin?.addEventListener('click', () => {
+  optWin?.addEventListener('click', (e) => {
+    e.preventDefault();
     closeDropdown();
+    app.openWindowsDownloadModal();
   });
 
   optBrowser?.addEventListener('click', () => {

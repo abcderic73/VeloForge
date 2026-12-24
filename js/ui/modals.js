@@ -3,7 +3,7 @@
 // (Edit Name, Zwift Click Button Mapping, Cloud Auth, Feedback & Changelog)
 // ============================================================================
 
-import { CONTROLLER_ACTIONS, DEFAULT_CONTROLLER_BUTTON_MAP } from '../config.js';
+import { CONTROLLER_ACTIONS, DEFAULT_CONTROLLER_BUTTON_MAP, DESKTOP_CONFIG } from '../config.js';
 import { friendlyAuthError } from '../integrations/firebaseSync.js';
 import {
   getReleases,
@@ -650,5 +650,69 @@ export function openEditRideModal(app, rideId) {
       notes,
     });
     app.closeModal();
+  });
+}
+
+export function openWindowsDownloadModal(app) {
+  const url = DESKTOP_CONFIG.windowsInstallerUrl;
+  const releasesUrl = DESKTOP_CONFIG.releasesUrl;
+  const ver = DESKTOP_CONFIG.latestVersion || '1.0.3';
+
+  const startDownload = () => {
+    app.closeModal();
+    if (window.veloforgeDesktop?.openExternal) {
+      window.veloforgeDesktop.openExternal(url);
+    } else {
+      const a = document.createElement('a');
+      a.href = url;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    app.toast(`Downloading VeloForge-Setup.exe (v${ver})…`, 'info');
+  };
+
+  app.openModal({
+    title: `🖥️ Download VeloForge Desktop (v${ver})`,
+    bodyHtml: `
+      <div style="display:flex;flex-direction:column;gap:12px;font-size:13px;color:var(--text-1);line-height:1.5">
+        <div style="padding:10px 12px;border-radius:8px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);color:var(--text-0)">
+          <div style="font-weight:700;margin-bottom:4px">🛡️ Heads up: You may see a Windows SmartScreen notice</div>
+          <div style="font-size:12px;color:var(--text-1);line-height:1.45">
+            VeloForge Desktop is open-source and digitally signed with <strong>Microsoft Azure Artifact Signing</strong> (Publisher: <strong>Eric Wohnig</strong>). Because newly released builds take time to build SmartScreen download reputation, Edge or Windows may show a caution warning.
+          </div>
+        </div>
+
+        <div style="padding:10px 12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12.5px">
+          <div style="font-weight:700;color:var(--text-0);margin-bottom:6px">If Windows SmartScreen appears:</div>
+          <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px">
+            <li><strong>In Edge / Chrome downloads</strong> (if warned): click <strong>···</strong> → <strong>Keep</strong> → <strong>Show more</strong> → <strong>Keep anyway</strong>.</li>
+            <li><strong>On the blue "Windows protected your PC" box</strong>: click <strong>More info</strong>, verify Publisher says <strong>Eric Wohnig</strong>, then click <strong>Run anyway</strong>.</li>
+          </ol>
+        </div>
+
+        <div style="font-size:11.5px;color:var(--text-2)">
+          Prefer zero download? You can always run VeloForge directly in Chrome, Edge, or Brave—or install it as a Browser App from the Install menu.
+        </div>
+      </div>
+    `,
+    footerButtons: [
+      {
+        label: 'View on GitHub ↗',
+        className: 'btn btn-ghost',
+        onClick: () => window.open(releasesUrl, '_blank', 'noopener'),
+      },
+      {
+        label: 'Cancel',
+        className: 'btn btn-ghost',
+        onClick: () => app.closeModal(),
+      },
+      {
+        label: '⬇ Download Installer (.exe)',
+        className: 'btn btn-primary',
+        onClick: startDownload,
+      },
+    ],
   });
 }

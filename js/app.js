@@ -42,6 +42,7 @@ import {
   openFeedbackModal,
   openChangelogModal,
   openEditRideModal,
+  openWindowsDownloadModal,
 } from './ui/modals.js';
 import { MiniHudController } from './ui/miniHud.js';
 
@@ -1922,6 +1923,10 @@ class VeloForgeApp {
 
   openEditRideModal(rideId) {
     openEditRideModal(this, rideId);
+  }
+
+  openWindowsDownloadModal() {
+    openWindowsDownloadModal(this);
   }
 
   async updateRideMetadata(rideId, { title, rpe, notes } = {}) {
