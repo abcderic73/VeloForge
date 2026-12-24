@@ -54,6 +54,7 @@ export function initPwa(app) {
   const dropdown = document.getElementById('install-dropdown');
   const optWin = document.getElementById('install-opt-windows');
   const optBrowser = document.getElementById('install-opt-browser');
+  const optAndroid = document.getElementById('install-opt-android');
   const badgeWin = document.getElementById('install-badge-windows');
   const badgeBrowser = document.getElementById('install-badge-browser');
 
@@ -108,6 +109,34 @@ export function initPwa(app) {
   optBrowser?.addEventListener('click', () => {
     closeDropdown();
     triggerPwaInstall(app);
+  });
+
+  optAndroid?.addEventListener('click', () => {
+    closeDropdown();
+    app.openModal({
+      title: '📱 VeloForge for Android — Coming Soon',
+      bodyHtml: `
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:var(--text-1);line-height:1.55">
+          <p style="margin:0">
+            The official <strong>VeloForge Android App</strong> is heading to the <strong>Google Play Store</strong> soon!
+          </p>
+          <div style="padding:10px 12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12.5px;color:var(--text-1)">
+            <strong>Want it on your Android phone or tablet today?</strong> You can install VeloForge directly from Chrome, Edge, or Brave right now — it launches fullscreen with full Bluetooth smart trainer &amp; sensor support and updates automatically.
+          </div>
+        </div>
+      `,
+      footerButtons: [
+        { label: 'Close', className: 'btn btn-ghost', onClick: () => app.closeModal() },
+        {
+          label: 'Install via Browser Today',
+          className: 'btn btn-primary',
+          onClick: () => {
+            app.closeModal();
+            triggerPwaInstall(app);
+          },
+        },
+      ],
+    });
   });
 
   document.addEventListener('click', (e) => {

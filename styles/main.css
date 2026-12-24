@@ -3193,6 +3193,18 @@ button, input, select, textarea {
   letter-spacing: 0.03em;
 }
 
+.install-opt-badge-soon {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+
+.install-option-soon {
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  margin-top: 2px;
+  padding-top: 11px;
+}
+
 .bt-picker-status {
   display: flex;
   align-items: center;
