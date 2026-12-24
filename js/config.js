@@ -125,7 +125,7 @@ export const STRAVA_CONFIG = {
 export const INTERVALS_CONFIG = {
   clientId: '2629',
   baseUrl: 'https://intervals.icu',
-  scope: 'CALENDAR:READ,ACTIVITY:READ,ACTIVITY:WRITE,SETTINGS:READ',
+  scope: 'CALENDAR:READ,ACTIVITY:WRITE,SETTINGS:READ',
   syncDays: 7,
 };
 
