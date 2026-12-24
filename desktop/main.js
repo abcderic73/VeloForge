@@ -780,6 +780,11 @@ app.whenReady().then(() => {
     cancelActiveOAuthFlow('Authorization cancelled.');
   });
 
+  // IPC: Expose packaged app version safely to sandboxed preload
+  ipcMain.on('vf-get-app-version', (event) => {
+    event.returnValue = app.getVersion();
+  });
+
   // IPC: Offline retry & external links
   ipcMain.on('vf-retry-load', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {

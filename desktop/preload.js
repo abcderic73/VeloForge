@@ -4,9 +4,9 @@
 // ============================================================================
 
 const { contextBridge, ipcRenderer } = require('electron');
-let desktopVersion = '1.0.2';
+let desktopVersion = '1.0.3';
 try {
-  desktopVersion = require('./package.json').version || desktopVersion;
+  desktopVersion = ipcRenderer.sendSync('vf-get-app-version') || desktopVersion;
 } catch {}
 
 contextBridge.exposeInMainWorld('veloforgeDesktop', {
