@@ -610,8 +610,31 @@ function createMainWindow() {
     mainWindow = null;
   });
 
-  // Open target="_blank" / window.open links in the user's real default browser
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  // Allow VeloForge's floating Mini-HUD as a native always-on-top window;
+  // open all other target="_blank" / window.open links in the user's real browser.
+  mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === 'veloforge_minihud') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 460,
+          height: 162,
+          minWidth: 340,
+          minHeight: 132,
+          alwaysOnTop: true,
+          autoHideMenuBar: true,
+          resizable: true,
+          title: 'VeloForge Mini-HUD',
+          backgroundColor: '#090d14',
+          icon: path.join(__dirname, 'assets', 'icon.png'),
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
     openExternalSafe(url);
     return { action: 'deny' };
   });

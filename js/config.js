@@ -143,7 +143,7 @@ export const FEEDBACK_CONFIG = {
 };
 
 export const DESKTOP_CONFIG = {
-  latestVersion: '1.0.2',
+  latestVersion: '1.0.3',
   windowsInstallerUrl: 'https://github.com/abcderic73/VeloForge/releases/download/desktop-win/VeloForge-Setup.exe',
   releasesUrl: 'https://github.com/abcderic73/VeloForge/releases/tag/desktop-win',
 };

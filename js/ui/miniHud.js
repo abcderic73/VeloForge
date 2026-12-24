@@ -14,7 +14,7 @@ export class MiniHudController {
   }
 
   get isSupported() {
-    return typeof window !== 'undefined' && 'documentPictureInPicture' in window;
+    return typeof window !== 'undefined';
   }
 
   get isOpen() {
@@ -39,22 +39,63 @@ export class MiniHudController {
   }
 
   async open() {
-    if (!this.isSupported) {
-      this.app.toast('Floating Mini-HUD requires Chrome, Edge, or VeloForge Desktop.', 'info');
-      return false;
-    }
+    if (!this.isSupported) return false;
     if (this.isOpen) {
       try { this.pipWin.focus(); } catch {}
       return true;
     }
 
+    const isDesktop = Boolean(window.veloforgeDesktop?.isDesktop);
+    let pipWin = null;
+
+    // 1. In Chromium browsers (outside Electron, where Document PiP isn't wired to a native window),
+    //    prefer native Always-on-Top Document Picture-in-Picture.
+    if (!isDesktop && 'documentPictureInPicture' in window) {
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen().catch(() => {});
+        }
+        pipWin = await window.documentPictureInPicture.requestWindow({
+          width: 460,
+          height: 154,
+        });
+      } catch {
+        pipWin = null;
+      }
+    }
+
+    // 2. Fallback to a compact floating popup window (in VeloForge Desktop this opens as a
+    //    native always-on-top Electron window once desktop/main.js allows 'veloforge_minihud').
+    if (!pipWin) {
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen().catch(() => {});
+        }
+        pipWin = window.open(
+          '',
+          'veloforge_minihud',
+          'popup=yes,width=460,height=162,resizable=yes,menubar=no,toolbar=no,location=no,status=no'
+        );
+      } catch {
+        pipWin = null;
+      }
+    }
+
+    if (!pipWin || pipWin.closed) {
+      this.app.toast(
+        isDesktop
+          ? 'Floating Mini-HUD needs a newer VeloForge Desktop (.exe) build — or use Chrome/Edge for instant always-on-top PiP.'
+          : 'Mini-HUD popup was blocked — allow pop-ups for this site or use Chrome/Edge.',
+        'info'
+      );
+      return false;
+    }
+
     try {
-      const pipWin = await window.documentPictureInPicture.requestWindow({
-        width: 460,
-        height: 154,
-      });
       this.pipWin = pipWin;
       const doc = pipWin.document;
+      if (doc.head) doc.head.innerHTML = '';
+      if (doc.body) doc.body.innerHTML = '';
       const isLight = document.documentElement.dataset.theme === 'light';
 
       doc.title = 'VeloForge Mini-HUD';
@@ -230,11 +271,13 @@ export class MiniHudController {
         this.update();
       });
 
-      pipWin.addEventListener('pagehide', () => {
+      const onClosed = () => {
         this.pipWin = null;
         this._els = null;
         if (this.app.currentView === 'ride') this.app.views.ride.render({ forceCharts: false });
-      });
+      };
+      pipWin.addEventListener('pagehide', onClosed);
+      pipWin.addEventListener('beforeunload', onClosed);
 
       this.update();
       if (this.app.currentView === 'ride') this.app.views.ride.render({ forceCharts: false });
