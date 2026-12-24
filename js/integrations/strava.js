@@ -236,13 +236,16 @@ export class StravaClient {
   }
 
   /**
-   * Disconnect local tokens and best-effort deauthorize on Strava.
+   * Disconnect local tokens and (by default) best-effort deauthorize on Strava.
+   * Pass { deauthorize: false } when signing out of VeloForge on one device so
+   * other devices keep their Strava authorization intact.
    */
-  async disconnect() {
+  async disconnect({ deauthorize = true } = {}) {
     const token = this._auth?.accessToken;
     this._saveAuth(null);
+    try { localStorage.removeItem(STATE_KEY); } catch {}
     try { localStorage.removeItem(RECENT_CACHE_KEY); } catch {}
-    if (token) {
+    if (deauthorize && token) {
       try {
         await fetch(workerEndpoint('/deauthorize'), {
           method: 'POST',

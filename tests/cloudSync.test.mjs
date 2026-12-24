@@ -137,4 +137,30 @@ describe('CloudSyncClient Two-Way Merge & Deletion Tombstones', () => {
     // Must not touch any other user's documents
     assert.equal(store.has('users/u2/rides/ride-other'), true);
   });
+
+  it('pulls saved cloud settings, routes, workouts, and rides when signing back in after sign-out wipes local state', async () => {
+    const { client, store } = createMockCloudClient({
+      'users/u1/profile/settings': { firstName: 'Eric', ftp: 305, weightKg: 72, updatedAt: 1500 },
+      'users/u1/routes/gpx-1': { id: 'gpx-1', name: 'My Strava Climb', updatedAt: 1600 },
+      'users/u1/workouts/w-1': { id: 'w-1', name: 'Custom VO2', updatedAt: 1700 },
+      'users/u1/rides/r-1': { id: 'r-1', title: 'Morning Ride', startedAt: 1800, updatedAt: 1800 },
+    });
+
+    const res = await client.syncAll({
+      // Fresh guest state after sign-out cleared IndexedDB
+      localSettings: { firstName: '', ftp: 250, weightKg: 75 },
+      localWorkouts: [],
+      localRoutes: [],
+      localRides: [],
+      localTombstones: { workouts: {}, routes: {}, rides: {} },
+    });
+
+    assert.equal(res.settingsToSaveLocal?.firstName, 'Eric');
+    assert.equal(res.settingsToSaveLocal?.ftp, 305);
+    assert.equal(res.routesToSaveLocal.length, 1);
+    assert.equal(res.routesToSaveLocal[0].id, 'gpx-1');
+    assert.equal(res.workoutsToSaveLocal.length, 1);
+    assert.equal(res.ridesToSaveLocal.length, 1);
+    assert.equal(store.get('users/u1/profile/settings').ftp, 305);
+  });
 });

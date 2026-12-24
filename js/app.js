@@ -2067,19 +2067,52 @@ class VeloForgeApp {
     }
   }
 
+  async _clearDeviceSessionState({ clearAllLocal = false } = {}) {
+    await this.strava.disconnect({ deauthorize: false });
+    this.intervals.disconnect();
+    this.intervalsPlan = null;
+    this.intervalsSyncError = null;
+    this.externalActivities = [];
+    this.externalNeedsReconnect = { strava: false, intervals: false };
+    try { localStorage.removeItem('veloforge_theme'); } catch {}
+
+    if (clearAllLocal) {
+      await db.clearAllLocalData();
+      if (!this.ride.active) {
+        if (this.routeEngine.hasRoute && !this.routeEngine.route?.builtin) {
+          this.routeEngine.clear();
+        }
+        if (this.workoutEngine.hasWorkout && !this.workoutEngine.workout?.builtin) {
+          this.workoutEngine.clear();
+        }
+      }
+    } else {
+      await db.resetSettings();
+    }
+    await this.reloadAllFromDb();
+    if (!this.ride.active && !this.workoutEngine.hasWorkout) {
+      this.devices.targetPower = Math.round((this.settings.ftp || 250) * 0.6);
+    }
+  }
+
   async signOutCloud() {
+    // Best-effort final sync before clearing local account data from this device
+    if (this.cloud.isSignedIn && navigator.onLine !== false) {
+      try {
+        await this.syncWithCloud({ silent: true });
+      } catch {}
+    }
     await this.cloud.signOut();
+    await this._clearDeviceSessionState({ clearAllLocal: true });
     this._updateAccountChrome();
-    if (this.currentView === 'settings') this.views.settings.render();
-    this.toast('Signed out. Your local data remains saved on this device.', 'info');
+    this._updateChrome();
+    if (this.views[this.currentView]) this.views[this.currentView].render();
+    this.toast('Signed out. Local account data, uploaded routes, and Strava/Intervals logins cleared from this device.', 'info');
   }
 
   async deleteCloudAccount({ clearLocal = false } = {}) {
     await this.cloud.deleteAccount();
-    if (clearLocal) {
-      await db.clearAllLocalData();
-      await this.reloadAllFromDb();
-    }
+    await this._clearDeviceSessionState({ clearAllLocal: clearLocal });
     this._updateAccountChrome();
     this._updateChrome();
     if (this.views[this.currentView]) this.views[this.currentView].render();

@@ -69,6 +69,10 @@ class StorageDB {
     );
   }
 
+  async resetSettings() {
+    return this.tx('settings', 'readwrite', (store) => store.delete('athlete'));
+  }
+
   // ---- Custom Workouts ----
   async getWorkouts() {
     const db = await this.open();
