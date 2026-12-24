@@ -224,3 +224,197 @@ export function summarizeWorkoutSegments(segments, ftp = 250) {
   const kj = Math.round(totalJoules / 1000);
   return { duration: totalSec, np, ifactor, tss, kj };
 }
+
+/**
+ * Compute best average power (watts) across standard peak durations (default: 5s, 1m, 5m, 20m)
+ * from 1Hz ride samples (array of { p } objects or raw numbers).
+ */
+export function computePeakPowers(samples, durations = [5, 60, 300, 1200]) {
+  const out = {};
+  const arr = Array.isArray(samples) ? samples : [];
+  const n = arr.length;
+  const powers = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = typeof arr[i] === 'number' ? arr[i] : Number(arr[i]?.p);
+    powers[i] = Number.isFinite(v) && v > 0 ? v : 0;
+  }
+
+  for (const dur of durations) {
+    if (n < dur || dur <= 0) {
+      out[dur] = null;
+      continue;
+    }
+    let rolling = 0;
+    let best = 0;
+    for (let i = 0; i < n; i++) {
+      rolling += powers[i];
+      if (i >= dur) rolling -= powers[i - dur];
+      if (i >= dur - 1 && rolling > best) best = rolling;
+    }
+    out[dur] = Math.round(best / dur);
+  }
+  return out;
+}
+
+/**
+ * Estimate a new FTP from a finished ride (20-min FTP test = 95% of peak 20m,
+ * Ramp test = 75% of peak 1m, or unsolicited 20m PR breakthrough on any ride).
+ */
+export function estimateFtpFromRide(ride, { workout = null, currentFtp = 250 } = {}) {
+  const samples = Array.isArray(ride?.samples) ? ride.samples : [];
+  if (samples.length < 60) return null;
+
+  const title = `${workout?.name || ''} ${ride?.title || ''}`;
+  const isRampTest = /\bramp\s*test\b/i.test(title);
+  const isFtpTest = workout?.category === 'Test' || /\bftp\s*test\b/i.test(title) || isRampTest;
+
+  const peaks = computePeakPowers(samples, [60, 1200]);
+
+  if (isRampTest && peaks[60] >= 100) {
+    const est = Math.round(peaks[60] * 0.75);
+    return {
+      estimatedFtp: est,
+      basis: `75% of peak 1-min power (${peaks[60]} W)`,
+      peakWatts: peaks[60],
+      isExplicitTest: true,
+      isBreakthrough: est > currentFtp,
+    };
+  }
+
+  if (peaks[1200] != null && peaks[1200] >= 80) {
+    const est = Math.round(peaks[1200] * 0.95);
+    if (isFtpTest || est >= currentFtp + 2) {
+      return {
+        estimatedFtp: est,
+        basis: `95% of peak 20-min power (${peaks[1200]} W)`,
+        peakWatts: peaks[1200],
+        isExplicitTest: isFtpTest,
+        isBreakthrough: est > currentFtp,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Compute smoothed PowerMatch ERG offset (watts to add to FTMS trainer target
+ * so the standalone power meter matches the desired target power).
+ * Example: target 200W, trainer reports 200W, power meter reports 185W
+ *   -> error = trainer - pm = +15W -> send 215W to trainer.
+ */
+export function computePowerMatchOffset({
+  pmPower,
+  trainerPower,
+  currentOffset = 0,
+  maxOffset = 50,
+  alpha = 0.25,
+} = {}) {
+  if (!Number.isFinite(pmPower) || !Number.isFinite(trainerPower)) return currentOffset;
+  if (pmPower < 30 || trainerPower < 30) return currentOffset;
+  const rawDiff = trainerPower - pmPower;
+  const blended = currentOffset * (1 - alpha) + rawDiff * alpha;
+  return Math.max(-maxOffset, Math.min(maxOffset, Math.round(blended)));
+}
+
+/**
+ * Aggregate a rolling N-day cycling training summary across local VeloForge rides
+ * and optional external completed cycling activities (Intervals.icu & Strava),
+ * automatically deduplicating overlapping activities.
+ */
+export function computeWeeklySummary({
+  localRides = [],
+  externalActivities = [],
+  ftp = 250,
+  days = 7,
+  nowMs = Date.now(),
+} = {}) {
+  const cutoffMs = nowMs - Math.max(1, days) * 24 * 60 * 60 * 1000;
+  const entries = [];
+  const seenStravaIds = new Set();
+  const seenIntervalsIds = new Set();
+  const seenLocalIds = new Set();
+
+  // 1. Real (non-simulated) VeloForge rides take priority
+  for (const r of localRides || []) {
+    if (!r || r.simulated) continue;
+    const startedAt = Number(r.startedAt || 0);
+    if (!startedAt || startedAt < cutoffMs) continue;
+    if (r.id) seenLocalIds.add(String(r.id));
+    if (r.stravaActivityId) seenStravaIds.add(String(r.stravaActivityId));
+    if (r.intervalsActivityId) seenIntervalsIds.add(String(r.intervalsActivityId));
+    entries.push({
+      source: 'veloforge',
+      startedAt,
+      durationSec: Number(r.durationSec || 0),
+      distanceMeters: Number(r.distanceMeters || 0),
+      tss: Number(r.tss || 0),
+      isIndoor: true,
+    });
+  }
+
+  // 2. Merge external completed cycling rides (Intervals.icu + Strava) with deduplication
+  for (const ext of externalActivities || []) {
+    if (!ext) continue;
+    const startedAt = Number(ext.startedAt || 0);
+    if (!startedAt || startedAt < cutoffMs) continue;
+
+    if (ext.stravaActivityId && seenStravaIds.has(String(ext.stravaActivityId))) continue;
+    if (ext.intervalsActivityId && seenIntervalsIds.has(String(ext.intervalsActivityId))) continue;
+    if (ext.externalRef) {
+      const m = String(ext.externalRef).match(/veloforge_([^.]+)/i);
+      if (m && seenLocalIds.has(m[1])) continue;
+    }
+
+    // Deduplicate rides starting within ±3 minutes of an already-counted ride
+    const overlapsExisting = entries.some((e) => Math.abs(e.startedAt - startedAt) <= 180 * 1000);
+    if (overlapsExisting) {
+      if (ext.stravaActivityId) seenStravaIds.add(String(ext.stravaActivityId));
+      if (ext.intervalsActivityId) seenIntervalsIds.add(String(ext.intervalsActivityId));
+      continue;
+    }
+
+    if (ext.stravaActivityId) seenStravaIds.add(String(ext.stravaActivityId));
+    if (ext.intervalsActivityId) seenIntervalsIds.add(String(ext.intervalsActivityId));
+
+    let tss = Number(ext.tss || 0);
+    if (!tss && ext.npWatts > 0 && ext.durationSec > 0 && ftp > 0) {
+      tss = computeTSS(ext.durationSec, ext.npWatts, ftp);
+    }
+
+    entries.push({
+      source: ext.source || 'external',
+      startedAt,
+      durationSec: Number(ext.durationSec || 0),
+      distanceMeters: Number(ext.distanceMeters || 0),
+      tss,
+      isIndoor: Boolean(ext.isIndoor),
+    });
+  }
+
+  let durationSec = 0;
+  let distanceMeters = 0;
+  let tss = 0;
+  let indoorCount = 0;
+  let outdoorCount = 0;
+  const sourceSet = new Set();
+
+  for (const e of entries) {
+    durationSec += e.durationSec;
+    distanceMeters += e.distanceMeters;
+    tss += e.tss;
+    if (e.isIndoor) indoorCount += 1;
+    else outdoorCount += 1;
+    sourceSet.add(e.source);
+  }
+
+  return {
+    rideCount: entries.length,
+    durationSec: Math.round(durationSec),
+    distanceMeters: Math.round(distanceMeters),
+    tss: Math.round(tss),
+    indoorCount,
+    outdoorCount,
+    sources: Array.from(sourceSet),
+  };
+}

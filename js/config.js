@@ -58,6 +58,7 @@ export const CONTROLLER_ACTIONS = [
   { id: 'shiftUp',   label: 'Shift Up (+1 cog / +2% ERG)' },
   { id: 'shiftDown', label: 'Shift Down (−1 cog / −2% ERG)' },
   { id: 'frontRing', label: 'Change Chainring (2×12) / Skip Interval' },
+  { id: 'lap',       label: 'Mark Manual Lap' },
   { id: 'pause',     label: 'Pause / Resume Ride' },
   { id: 'none',      label: 'Unassigned (Ignore)' },
 ];
@@ -97,6 +98,8 @@ export const DEFAULT_SETTINGS = {
   audioCues: true,
   wakeLock: true,
   autoRideFocus: true,        // Auto-hide sidebar & scale up Ride Cockpit on Start Ride
+  autoPause: false,           // Auto-pause when power & cadence stay 0 for 5s, auto-resume on pedal stroke
+  powerMatch: false,          // Adjust FTMS trainer ERG target to match standalone Power Meter watts
   units: 'metric',            // metric (km/h) or imperial (mph)
   theme: 'dark',              // 'dark' | 'light'
   passiveDualRecord: false,   // Read-only FTMS mode for dual-recording alongside Zwift
@@ -116,13 +119,13 @@ export const DEFAULT_SETTINGS = {
 export const STRAVA_CONFIG = {
   clientId: '200579',
   workerUrl: 'https://veloforge-strava-auth.ericbuyscoffee.workers.dev',
-  scope: 'read,activity:write',
+  scope: 'read,activity:read_all,activity:write',
 };
 
 export const INTERVALS_CONFIG = {
   clientId: '2629',
   baseUrl: 'https://intervals.icu',
-  scope: 'CALENDAR:READ,ACTIVITY:WRITE,SETTINGS:READ',
+  scope: 'CALENDAR:READ,ACTIVITY:READ,ACTIVITY:WRITE,SETTINGS:READ',
   syncDays: 7,
 };
 
@@ -140,6 +143,7 @@ export const FEEDBACK_CONFIG = {
 };
 
 export const DESKTOP_CONFIG = {
+  latestVersion: '1.0.2',
   windowsInstallerUrl: 'https://github.com/abcderic73/VeloForge/releases/download/desktop-win/VeloForge-Setup.exe',
   releasesUrl: 'https://github.com/abcderic73/VeloForge/releases/tag/desktop-win',
 };

@@ -9,7 +9,7 @@ import { HeartRateDriver, CyclingPowerDriver, CSCDriver } from './sensors.js';
 import { ZwiftControllerDriver } from './zwiftController.js';
 import { GradeRiserDriver } from './riser.js';
 import { VirtualTrainerSimulator } from './simulator.js';
-import { estimateSpeedKmh } from '../utils/metrics.js';
+import { estimateSpeedKmh, computePowerMatchOffset } from '../utils/metrics.js';
 
 export class DeviceManager {
   constructor({ getSettings, onTelemetry, onStatusChange, onButtonAction, onToast } = {}) {
@@ -24,6 +24,7 @@ export class DeviceManager {
     this.resistancePct = 25;
     this.gradePct = 0;
     this.passiveMode = false;
+    this.powerMatchOffset = 0;
     this.bleLogs = [];
     this._lastControllerEvents = new Map();
     this._controllerDedupeMs = 150;
@@ -245,10 +246,50 @@ export class DeviceManager {
     return true;
   }
 
+  isPowerMatchActive() {
+    const enabled = Boolean(this.getSettings?.()?.powerMatch);
+    return enabled
+      && this.mode === 'erg'
+      && !this.passiveMode
+      && this.trainer.connected
+      && this.powerMeter.connected;
+  }
+
+  /**
+   * Called at 1Hz during ERG rides to smoothly offset the FTMS trainer target
+   * so the standalone Power Meter matches the desired target wattage.
+   */
+  updatePowerMatch() {
+    if (!this.isPowerMatchActive()) {
+      if (this.powerMatchOffset !== 0) {
+        this.powerMatchOffset = 0;
+      }
+      return;
+    }
+    if (!this._isFresh('trainer') || !this._isFresh('power')) return;
+    const pmPower = this.sources.power.power;
+    const trainerPower = this.sources.trainer.power;
+    if (pmPower == null || trainerPower == null || pmPower < 30 || trainerPower < 30) return;
+
+    const next = computePowerMatchOffset({
+      pmPower,
+      trainerPower,
+      currentOffset: this.powerMatchOffset,
+      maxOffset: 50,
+      alpha: 0.25,
+    });
+    if (Math.abs(next - this.powerMatchOffset) >= 2) {
+      this.powerMatchOffset = next;
+      const effectiveWatts = Math.max(40, Math.round(this.targetPower + this.powerMatchOffset));
+      this.trainer.setTargetPower(effectiveWatts).catch(() => {});
+    }
+  }
+
   _reapplyTrainerTarget() {
     if (!this.trainer.connected || this.passiveMode) return;
     if (this.mode === 'erg') {
-      this.trainer.setTargetPower(this.targetPower).catch(() => {});
+      const offset = this.isPowerMatchActive() ? this.powerMatchOffset : 0;
+      this.trainer.setTargetPower(Math.max(40, Math.round(this.targetPower + offset))).catch(() => {});
     } else if (this.mode === 'resistance') {
       this.trainer.setResistancePct(this.resistancePct).catch(() => {});
     } else if (this.mode === 'sim') {
@@ -287,6 +328,8 @@ export class DeviceManager {
         gradePct: this.riser.currentGradePct,
       },
       passiveMode: this.passiveMode,
+      powerMatchActive: this.isPowerMatchActive(),
+      powerMatchOffset: this.powerMatchOffset,
       simulatorRunning: this.simulator.running,
       connectedCount: [this.trainer, this.hrMonitor, this.powerMeter, this.cscSensor, this.shifter, this.shifter2, this.riser].filter((d) => d.connected).length,
       hasAnySource:
@@ -371,7 +414,8 @@ export class DeviceManager {
     this.mode = 'erg';
     this.targetPower = Math.max(0, Math.round(watts));
     if (this.trainer.connected && !this.passiveMode) {
-      await this.trainer.setTargetPower(this.targetPower);
+      const offset = this.isPowerMatchActive() ? this.powerMatchOffset : 0;
+      await this.trainer.setTargetPower(Math.max(0, Math.round(this.targetPower + offset)));
     }
     if (this.riser.connected && this.riser.currentGradePct !== 0) {
       await this.riser.level();

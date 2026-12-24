@@ -16,6 +16,8 @@ import {
   computeNormalizedPower,
   computeIF,
   computeTSS,
+  estimateFtpFromRide,
+  computeWeeklySummary,
   formatDuration,
   formatElevation,
 } from './utils/metrics.js';
@@ -31,7 +33,7 @@ import {
   fetchReleases,
   hasUnreadChangelog,
 } from './changelog.js';
-import { handleDesktopOAuthRelay, initDesktopBridge } from './desktopBridge.js';
+import { handleDesktopOAuthRelay, initDesktopBridge, checkDesktopUpdate } from './desktopBridge.js';
 import { initPwa, triggerPwaInstall } from './pwa.js';
 import {
   openEditNameModal,
@@ -39,7 +41,9 @@ import {
   openAuthModal,
   openFeedbackModal,
   openChangelogModal,
+  openEditRideModal,
 } from './ui/modals.js';
+import { MiniHudController } from './ui/miniHud.js';
 
 import { HomeView } from './ui/homeView.js';
 import { RideView } from './ui/rideView.js';
@@ -74,6 +78,7 @@ function createEmptyRide() {
     usedSimulator: false,
     samples: [],        // 1Hz samples: { t, p, hr, cad, spd, d, tgt, ele?, grd? }
     powerSamples: [],   // raw power array for NP
+    lapBreaks: [],      // [{ sec, trigger: 'workout'|'manual', label }]
     sumPower: 0,
     maxPower: 0,
     sumHr: 0,
@@ -106,6 +111,13 @@ class VeloForgeApp {
     this.intervalsPlan = this.intervals.cachedPlan;
     this.intervalsSyncing = false;
     this.intervalsSyncError = null;
+    this.externalActivities = [];
+    this.externalNeedsReconnect = { strava: false, intervals: false };
+    this.externalSyncing = false;
+    this.desktopUpdateInfo = null;
+    this._desktopUpdateDismissed = false;
+    this._zeroEffortSec = 0;
+    this._autoPaused = false;
     this._lastSyncedUid = null;
     this.cloud = new CloudSyncClient({
       onAuthChange: (user) => this._onCloudAuthChange(user),
@@ -149,10 +161,17 @@ class VeloForgeApp {
           this.devices.setTargetPower(targetWatts);
         }
       },
+      onSegmentChange: ({ nextSegment }) => {
+        if (this.ride.active && this.ride.elapsedSec > 0) {
+          this.markLap('workout', nextSegment?.label || '', { silent: true });
+        }
+      },
       onComplete: () => {
         this.toast('Workout complete! Great job — click Finish & Save when ready.', 'success');
       },
     });
+
+    this.miniHud = new MiniHudController(this);
 
     this.routeEngine = new RouteEngine({
       getSettings: () => this.settings,
@@ -211,6 +230,7 @@ class VeloForgeApp {
           this.toast(`Connected to Intervals.icu as ${this.intervals.athleteDisplayName}! Syncing your 7-day plan…`, 'success');
           didTriggerIntervalsSync = true;
           this.syncIntervalsPlan({ silent: false }).catch(() => {});
+          this.syncExternalActivities({ force: true, silent: true }).catch(() => {});
         } else if (intervalsCb.cancelled) {
           this.toast('Intervals.icu authorization cancelled.', 'info');
         } else if (intervalsCb.error) {
@@ -222,6 +242,7 @@ class VeloForgeApp {
           this.navigate('settings');
           if (stravaCb.connected) {
             this.toast(`Connected to Strava as ${this.strava.athleteDisplayName}! Rides can now auto-upload on Save.`, 'success');
+            this.syncExternalActivities({ force: true, silent: true }).catch(() => {});
           } else if (stravaCb.cancelled) {
             this.toast('Strava authorization cancelled.', 'info');
           } else if (stravaCb.error) {
@@ -236,6 +257,23 @@ class VeloForgeApp {
     // Background-sync Intervals.icu 7-day planned workouts on app startup
     if (!didTriggerIntervalsSync && this.intervals.isConnected && this.settings.intervalsAutoSync !== false) {
       this.syncIntervalsPlan({ silent: true }).catch(() => {});
+    }
+
+    // Load cached external activities immediately and background-refresh for 7-day summary
+    this._loadCachedExternalActivities();
+    if (this.strava.isConnected || this.intervals.isConnected) {
+      this.syncExternalActivities({ force: false, silent: true }).catch(() => {});
+    }
+
+    // Check if a newer Windows Desktop shell installer is available (non-blocking)
+    if (window.veloforgeDesktop?.isDesktop) {
+      checkDesktopUpdate().then((info) => {
+        this.desktopUpdateInfo = info;
+        if (info?.hasUpdate) {
+          if (this.currentView === 'home') this.views.home.render();
+          if (this.currentView === 'settings') this.views.settings.render();
+        }
+      }).catch(() => {});
     }
 
     // Initialize Firebase Auth & Cloud Sync in the background (non-blocking for offline PWA startup)
@@ -388,6 +426,9 @@ class VeloForgeApp {
       } else if (e.code === 'ArrowRight' && this.workoutEngine.hasWorkout) {
         e.preventDefault();
         this.skipInterval(1);
+      } else if ((e.key === 'l' || e.key === 'L') && this.ride.active) {
+        e.preventDefault();
+        this.markLap('manual');
       }
     });
 
@@ -551,6 +592,9 @@ class VeloForgeApp {
       this.views.ride.scheduleRender({ redrawCharts: false });
     } else if (this.currentView === 'sensors') {
       // Avoid full DOM re-render on every packet; update live values smoothly via tick
+    }
+    if (this.miniHud?.isOpen) {
+      this.miniHud.update();
     }
   }
 
@@ -725,6 +769,36 @@ class VeloForgeApp {
       }
     }
 
+    // Active ride Auto-Pause & Auto-Resume (opt-in via Settings -> Ride Helpers)
+    if (this.ride.active && this.settings.autoPause) {
+      const pLive = Math.round(tel.power || 0);
+      const cLive = Math.round(tel.cadence || 0);
+      const isRouteCoasting = Boolean(this.routeEngine.hasRoute && this.routeEngine.getCurrentState()?.isCoasting);
+
+      if (!this.ride.paused) {
+        if (pLive <= 2 && cLive <= 2 && !isRouteCoasting) {
+          this._zeroEffortSec += 1;
+          if (this._zeroEffortSec >= 5) {
+            this.ride.paused = true;
+            this._autoPaused = true;
+            this._lastTickWallMs = null;
+            this._checkpointActiveRide(true);
+            this._updateRecordingBadge();
+            this.toast('Auto-paused (stopped pedaling) — start pedaling to resume.', 'info');
+          }
+        } else {
+          this._zeroEffortSec = 0;
+        }
+      } else if (this._autoPaused && (pLive >= 15 || cLive >= 20)) {
+        this._autoPaused = false;
+        this._zeroEffortSec = 0;
+        this.startOrResumeRide();
+      }
+    }
+
+    // PowerMatch ERG offset smoothing (1Hz when enabled & both trainer + power meter connected)
+    this.devices.updatePowerMatch();
+
     // Active ride recording with wall-clock drift compensation
     if (this.ride.active && !this.ride.paused) {
       const now = Date.now();
@@ -760,6 +834,9 @@ class VeloForgeApp {
       this.views.home.updateLive();
     } else if (this.currentView === 'sensors') {
       this.views.sensors.updateLive();
+    }
+    if (this.miniHud?.isOpen) {
+      this.miniHud.update();
     }
   }
 
@@ -999,6 +1076,8 @@ class VeloForgeApp {
       this.ride.usedSimulator = Boolean(this.devices.simulator.running);
       this._lastTickWallMs = Date.now();
       this._lastCheckpointSec = 0;
+      this._zeroEffortSec = 0;
+      this._autoPaused = false;
       this.lastRouteSpeedKmh = null;
       if (this.routeEngine.hasRoute) {
         this.devices.mode = 'sim';
@@ -1019,6 +1098,8 @@ class VeloForgeApp {
       this.toast('Ride started!', 'success');
     } else if (this.ride.paused) {
       this.ride.paused = false;
+      this._autoPaused = false;
+      this._zeroEffortSec = 0;
       this._lastTickWallMs = Date.now();
       if (this.routeEngine.hasRoute) {
         this.routeEngine.dispatchEffectiveGrade(true);
@@ -1039,10 +1120,70 @@ class VeloForgeApp {
   pauseRide() {
     if (!this.ride.active) return;
     this.ride.paused = true;
+    this._autoPaused = false;
+    this._zeroEffortSec = 0;
     this._lastTickWallMs = null;
     this._checkpointActiveRide(true);
     this._updateRecordingBadge();
     this.views.ride.render();
+  }
+
+  markLap(trigger = 'manual', label = '', { silent = false } = {}) {
+    if (!this.ride.active || this.ride.elapsedSec <= 0) return;
+    if (!Array.isArray(this.ride.lapBreaks)) this.ride.lapBreaks = [];
+    const lastBreak = this.ride.lapBreaks[this.ride.lapBreaks.length - 1];
+    if (lastBreak && this.ride.elapsedSec - lastBreak.sec < 2) return;
+
+    this.ride.lapBreaks.push({
+      sec: this.ride.elapsedSec,
+      trigger: trigger === 'workout' ? 'workout' : 'manual',
+      label: String(label || '').trim(),
+    });
+    const lapNum = this.ride.lapBreaks.length + 1;
+    if (!silent) {
+      audioCues.countdownTick();
+      this.toast(`🏁 Lap ${lapNum} started (${formatDuration(this.ride.elapsedSec)})`, 'info');
+    }
+    if (this.currentView === 'ride') this.views.ride.render({ forceCharts: false });
+  }
+
+  _buildFinalLaps(r, activeWorkout = null) {
+    const total = Math.max(1, r.elapsedSec || (r.samples?.length || 1));
+    const breaks = (Array.isArray(r.lapBreaks) ? r.lapBreaks : [])
+      .filter((b) => b && b.sec > 0 && b.sec < total)
+      .sort((a, b) => a.sec - b.sec);
+    if (breaks.length === 0) return [];
+
+    const firstLabel = activeWorkout
+      ? (this.workoutEngine.segments?.[0]?.label || 'Warmup')
+      : 'Lap 1';
+    const laps = [];
+    let cursor = 0;
+    let curLabel = firstLabel;
+    let curTrigger = activeWorkout ? 'workout' : 'manual';
+
+    for (const b of breaks) {
+      if (b.sec > cursor) {
+        laps.push({
+          startSec: cursor,
+          endSec: b.sec,
+          trigger: curTrigger,
+          label: curLabel || `Lap ${laps.length + 1}`,
+        });
+        cursor = b.sec;
+        curTrigger = b.trigger || 'manual';
+        curLabel = b.label || `Lap ${laps.length + 1}`;
+      }
+    }
+    if (total > cursor) {
+      laps.push({
+        startSec: cursor,
+        endSec: total,
+        trigger: curTrigger,
+        label: curLabel || `Lap ${laps.length + 1}`,
+      });
+    }
+    return laps;
   }
 
   promptFinishRide() {
@@ -1066,6 +1207,12 @@ class VeloForgeApp {
     const stravaAuto = this.settings.stravaAutoUpload !== false;
     const intervalsConnected = this.intervals.isConnected;
     const intervalsAuto = this.settings.intervalsAutoUpload !== false;
+    const ftpSuggestion = !isSimulated
+      ? estimateFtpFromRide(
+          { title: defaultTitle, samples: this.ride.samples },
+          { workout: this.workoutEngine.workout, currentFtp: this.settings.ftp || 250 }
+        )
+      : null;
 
     this.openModal({
       title: 'Finish & Save Ride',
@@ -1080,6 +1227,15 @@ class VeloForgeApp {
           <div class="mini-stat"><div class="mini-stat-label">TSS</div><div class="mini-stat-value">${Math.round(this.ride.tss)}</div></div>
           ${elevGain > 0 ? `<div class="mini-stat"><div class="mini-stat-label">Climbed</div><div class="mini-stat-value">+${formatElevation(elevGain, units)}</div></div>` : ''}
         </div>
+        ${ftpSuggestion && ftpSuggestion.estimatedFtp !== this.settings.ftp ? `
+          <label style="display:flex;align-items:flex-start;gap:9px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.38);font-size:12.5px;cursor:pointer;line-height:1.4">
+            <input type="checkbox" id="modal-update-ftp" ${ftpSuggestion.isExplicitTest || ftpSuggestion.isBreakthrough ? 'checked' : ''} style="accent-color:#22c55e;margin-top:2px" />
+            <span>
+              <strong style="color:var(--text-0)">⚡ ${ftpSuggestion.isBreakthrough ? 'New FTP Detected' : 'FTP Test Result'}: Update FTP ${this.settings.ftp} W → ${ftpSuggestion.estimatedFtp} W</strong><br/>
+              <span style="color:var(--text-2);font-size:11.5px">Based on ${ftpSuggestion.basis}</span>
+            </span>
+          </label>
+        ` : ''}
         ${isSimulated ? `
           <div style="display:flex;align-items:flex-start;gap:8px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.35);font-size:12px;color:var(--text-1);line-height:1.45">
             <span style="font-size:15px">🎮</span>
@@ -1131,7 +1287,12 @@ class VeloForgeApp {
             const title = document.getElementById('modal-ride-title')?.value?.trim() || defaultTitle;
             const uploadToStrava = !isSimulated && Boolean(document.getElementById('modal-strava-upload')?.checked);
             const uploadToIntervals = !isSimulated && Boolean(document.getElementById('modal-intervals-upload')?.checked);
-            await this._saveCurrentRide(title, { uploadToStrava, uploadToIntervals });
+            const shouldUpdateFtp = Boolean(ftpSuggestion && document.getElementById('modal-update-ftp')?.checked);
+            await this._saveCurrentRide(title, {
+              uploadToStrava,
+              uploadToIntervals,
+              newFtp: shouldUpdateFtp ? ftpSuggestion.estimatedFtp : null,
+            });
             this.closeModal();
           },
         },
@@ -1139,9 +1300,10 @@ class VeloForgeApp {
     });
   }
 
-  async _saveCurrentRide(title, { uploadToStrava = false, uploadToIntervals = false } = {}) {
+  async _saveCurrentRide(title, { uploadToStrava = false, uploadToIntervals = false, newFtp = null } = {}) {
     const r = this.ride;
     const activeWorkout = this.workoutEngine.workout;
+    const laps = this._buildFinalLaps(r, activeWorkout);
     const saved = {
       id: `ride-${Date.now()}`,
       title,
@@ -1164,6 +1326,9 @@ class VeloForgeApp {
       routeId: this.routeEngine.route?.id || null,
       elevationGainM: Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : r.elevationGainM),
       simulated: Boolean(r.usedSimulator),
+      laps,
+      rpe: null,
+      notes: '',
       updatedAt: Date.now(),
       samples: r.samples,
     };
@@ -1173,6 +1338,9 @@ class VeloForgeApp {
     this.rides = await db.getRides();
     if (this.cloud.isSignedIn) {
       this.cloud.pushRide(saved).catch((err) => console.warn('[CloudSync] Ride push failed:', err));
+    }
+    if (newFtp && Number.isFinite(newFtp) && newFtp >= 50 && newFtp <= 700 && newFtp !== this.settings.ftp) {
+      await this.updateSettings({ ftp: Math.round(newFtp) });
     }
     this._resetRideState();
     this.views.history.selectedRideId = saved.id;
@@ -1240,7 +1408,72 @@ class VeloForgeApp {
 
   async disconnectStrava() {
     await this.strava.disconnect();
+    this.externalNeedsReconnect.strava = false;
+    this._loadCachedExternalActivities();
+    if (this.currentView === 'home') this.views.home.render();
     this.toast('Disconnected from Strava.', 'info');
+  }
+
+  // ---- External Recent Activities (Strava + Intervals.icu for 7-day Home Summary) ----
+  _loadCachedExternalActivities() {
+    const icu = this.intervals.isConnected ? (this.intervals.getCachedRecentActivities()?.activities || []) : [];
+    const strava = this.strava.isConnected ? (this.strava.getCachedRecentActivities()?.activities || []) : [];
+    this.externalActivities = [...icu, ...strava];
+  }
+
+  async syncExternalActivities({ force = false, silent = true } = {}) {
+    if (this.externalSyncing) return;
+    if (!this.strava.isConnected && !this.intervals.isConnected) {
+      this.externalActivities = [];
+      return;
+    }
+
+    this.externalSyncing = true;
+    if (this.currentView === 'home') this.views.home.render();
+
+    try {
+      const [icuRes, stravaRes] = await Promise.all([
+        this.intervals.isConnected
+          ? this.intervals.fetchRecentActivities({ days: 7, force })
+          : Promise.resolve({ activities: [] }),
+        this.strava.isConnected
+          ? this.strava.fetchRecentActivities({ days: 7, ftp: this.settings.ftp || 250, force })
+          : Promise.resolve({ activities: [] }),
+      ]);
+
+      this.externalNeedsReconnect = {
+        intervals: Boolean(icuRes?.needsReconnect),
+        strava: Boolean(stravaRes?.needsReconnect),
+      };
+
+      // Intervals.icu listed first so its native TSS takes priority when both report the same ride
+      this.externalActivities = [
+        ...(icuRes?.activities || []),
+        ...(stravaRes?.activities || []),
+      ];
+
+      if (!silent) {
+        const extCount = this.externalActivities.length;
+        this.toast(
+          extCount > 0
+            ? `Synced ${extCount} recent ride${extCount === 1 ? '' : 's'} from connected services.`
+            : 'Weekly summary is up to date.',
+          'success'
+        );
+      }
+    } finally {
+      this.externalSyncing = false;
+      if (this.currentView === 'home') this.views.home.render();
+    }
+  }
+
+  getWeeklySummary() {
+    return computeWeeklySummary({
+      localRides: this.rides || [],
+      externalActivities: this.externalActivities || [],
+      ftp: this.settings.ftp || 250,
+      days: 7,
+    });
   }
 
   // ---- Intervals.icu Two-Way Sync (7-Day Planned Workouts + .FIT Upload) ----
@@ -1368,6 +1601,8 @@ class VeloForgeApp {
     this.intervals.disconnect();
     this.intervalsPlan = null;
     this.intervalsSyncError = null;
+    this.externalNeedsReconnect.intervals = false;
+    this._loadCachedExternalActivities();
     this.toast('Disconnected from Intervals.icu.', 'info');
     if (this.currentView === 'home') this.views.home.render();
     if (this.currentView === 'workouts') this.views.workouts.render();
@@ -1380,6 +1615,8 @@ class VeloForgeApp {
     this.lastRouteSpeedKmh = null;
     this._lastTickWallMs = null;
     this._lastCheckpointSec = 0;
+    this._zeroEffortSec = 0;
+    this._autoPaused = false;
     db.clearActiveRideDraft().catch(() => {});
     if (this.workoutEngine.hasWorkout) {
       this.workoutEngine.load(this.workoutEngine.workout);
@@ -1620,6 +1857,7 @@ class VeloForgeApp {
       shiftUp: 'Shift Up (+)',
       shiftDown: 'Shift Down (−)',
       frontRing: 'Change Chainring / Skip',
+      lap: 'Manual Lap',
       pause: 'Pause / Resume',
       none: 'Unassigned',
     };
@@ -1658,6 +1896,8 @@ class VeloForgeApp {
     } else if (action === 'frontRing') {
       if (this.routeEngine.hasRoute) this.toggleFrontRing();
       else if (this.workoutEngine.hasWorkout) this.skipInterval(1);
+    } else if (action === 'lap') {
+      if (this.ride.active) this.markLap('manual');
     } else if (action === 'pause') {
       if (this.ride.active && !this.ride.paused) this.pauseRide();
       else if (this.ride.active && this.ride.paused) this.startOrResumeRide();
@@ -1678,6 +1918,29 @@ class VeloForgeApp {
       this.cloud.deleteRide(id, deletedAt).catch((err) => console.warn('[CloudSync] Ride delete failed:', err));
     }
     this.toast('Ride deleted from history.', 'info');
+  }
+
+  openEditRideModal(rideId) {
+    openEditRideModal(this, rideId);
+  }
+
+  async updateRideMetadata(rideId, { title, rpe, notes } = {}) {
+    const ride = this.rides.find((r) => r.id === rideId);
+    if (!ride) return;
+    const updated = {
+      ...ride,
+      title: title || ride.title,
+      rpe: rpe ?? null,
+      notes: notes ?? '',
+      updatedAt: Date.now(),
+    };
+    await db.saveRide(updated);
+    this.rides = await db.getRides();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushRide(updated).catch((err) => console.warn('[CloudSync] Ride edit push failed:', err));
+    }
+    if (this.currentView === 'history') this.views.history.render();
+    this.toast('Ride details updated!', 'success');
   }
 
   async togglePassiveDualRecord(enabled) {

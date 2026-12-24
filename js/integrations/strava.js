@@ -7,9 +7,23 @@
 
 import { STRAVA_CONFIG } from '../config.js';
 import { buildFitBytes } from '../export/fit.js';
+import { computeTSS } from '../utils/metrics.js';
 
 const STORAGE_KEY = 'veloforge_strava_auth';
 const STATE_KEY = 'veloforge_strava_oauth_state';
+const RECENT_CACHE_KEY = 'veloforge_strava_recent_v1';
+const RECENT_CACHE_TTL_MS = 30 * 60 * 1000;
+
+const STRAVA_CYCLING_TYPES = new Set([
+  'Ride',
+  'VirtualRide',
+  'GravelRide',
+  'MountainBikeRide',
+  'EBikeRide',
+  'EMountainBikeRide',
+  'Handcycle',
+  'Velomobile',
+]);
 
 function workerEndpoint(path) {
   return `${STRAVA_CONFIG.workerUrl.replace(/\/+$/, '')}${path}`;
@@ -227,6 +241,7 @@ export class StravaClient {
   async disconnect() {
     const token = this._auth?.accessToken;
     this._saveAuth(null);
+    try { localStorage.removeItem(RECENT_CACHE_KEY); } catch {}
     if (token) {
       try {
         await fetch(workerEndpoint('/deauthorize'), {
@@ -234,6 +249,81 @@ export class StravaClient {
           headers: { Authorization: `Bearer ${token}` },
         });
       } catch {}
+    }
+  }
+
+  getCachedRecentActivities() {
+    try {
+      const raw = localStorage.getItem(RECENT_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed?.activities) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Fetch recent cycling activities (indoor + outdoor) from Strava via the Cloudflare Worker
+   * for the rolling weekly summary. Cached locally for 30 minutes to protect API rate limits.
+   */
+  async fetchRecentActivities({ days = 7, ftp = 250, force = false } = {}) {
+    if (!this.isConnected) return { activities: [], fromCache: false };
+    const cached = this.getCachedRecentActivities();
+    if (!force && cached && Date.now() - cached.fetchedAt < RECENT_CACHE_TTL_MS) {
+      return { activities: cached.activities, fromCache: true };
+    }
+
+    try {
+      const accessToken = await this.getValidAccessToken();
+      const afterSec = Math.floor((Date.now() - Math.max(1, days) * 24 * 60 * 60 * 1000) / 1000);
+      const res = await fetch(workerEndpoint(`/activities?after=${afterSec}&per_page=30`), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        return { activities: [], needsReconnect: true };
+      }
+      if (!res.ok) {
+        return { activities: cached?.activities || [], error: `HTTP ${res.status}` };
+      }
+
+      const raw = await res.json().catch(() => []);
+      const list = Array.isArray(raw) ? raw : [];
+      const activities = [];
+      for (const a of list) {
+        if (!a) continue;
+        const sport = String(a.sport_type || a.type || '');
+        if (!STRAVA_CYCLING_TYPES.has(sport)) continue;
+        const startedAt = Date.parse(a.start_date || a.start_date_local || '');
+        if (!Number.isFinite(startedAt)) continue;
+        const durationSec = Math.max(0, Math.round(Number(a.moving_time || a.elapsed_time || 0)));
+        const distanceMeters = Math.max(0, Math.round(Number(a.distance || 0)));
+        const npWatts = Number(a.weighted_average_watts || a.average_watts || 0);
+        const tss = npWatts > 0 && durationSec > 0 && ftp > 0
+          ? computeTSS(durationSec, npWatts, ftp)
+          : 0;
+        activities.push({
+          source: 'strava',
+          externalId: String(a.id),
+          stravaActivityId: String(a.id),
+          externalRef: String(a.external_id || ''),
+          title: String(a.name || 'Strava Ride'),
+          startedAt,
+          durationSec,
+          distanceMeters,
+          npWatts: npWatts > 0 ? Math.round(npWatts) : 0,
+          tss,
+          isIndoor: Boolean(a.trainer || sport === 'VirtualRide'),
+        });
+      }
+
+      try {
+        localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ fetchedAt: Date.now(), activities }));
+      } catch {}
+      return { activities, fromCache: false };
+    } catch (err) {
+      return { activities: cached?.activities || [], error: err?.message || 'Offline' };
     }
   }
 

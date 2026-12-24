@@ -4,10 +4,15 @@
 // ============================================================================
 
 const { contextBridge, ipcRenderer } = require('electron');
+let desktopVersion = '1.0.2';
+try {
+  desktopVersion = require('./package.json').version || desktopVersion;
+} catch {}
 
 contextBridge.exposeInMainWorld('veloforgeDesktop', {
   isDesktop: true,
   platform: process.platform,
+  appVersion: desktopVersion,
 
   // Web Bluetooth device picker bridge
   notifyBluetoothScanStart: () => ipcRenderer.send('vf-bt-start'),

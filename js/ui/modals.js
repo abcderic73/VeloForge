@@ -577,3 +577,78 @@ export function openChangelogModal(app) {
   renderModal(false);
   refresh(false);
 }
+
+export function openEditRideModal(app, rideId) {
+  const ride = (app.rides || []).find((r) => r.id === rideId);
+  if (!ride) return;
+
+  const currentRpe = Number(ride.rpe || 0);
+  const rpeLabels = {
+    1: '1 — Very Easy',
+    2: '2 — Easy',
+    3: '3 — Moderate',
+    4: '4 — Somewhat Hard',
+    5: '5 — Hard',
+    6: '6 — Hard+',
+    7: '7 — Very Hard',
+    8: '8 — Very Hard+',
+    9: '9 — Near Max',
+    10: '10 — All-Out Max',
+  };
+
+  app.openModal({
+    title: '✎ Edit Ride Details',
+    bodyHtml: `
+      <form id="edit-ride-form" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field">
+          <label for="er-title">Ride Title</label>
+          <input class="input" id="er-title" type="text" required maxlength="120" value="${escHtml(ride.title || 'Indoor Ride')}" />
+        </div>
+        <div class="field">
+          <label for="er-rpe">Perceived Effort — RPE (1–10)</label>
+          <select class="select" id="er-rpe">
+            <option value="0" ${!currentRpe ? 'selected' : ''}>Not set</option>
+            ${Object.entries(rpeLabels).map(([val, lbl]) => `
+              <option value="${val}" ${Number(val) === currentRpe ? 'selected' : ''}>${lbl}</option>
+            `).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="er-notes">Post-Ride Notes</label>
+          <textarea class="textarea" id="er-notes" rows="4" maxlength="1000" placeholder="How did your legs feel? Cadence, nutrition, trainer notes…">${escHtml(ride.notes || '')}</textarea>
+        </div>
+      </form>
+    `,
+    footerButtons: [
+      { label: 'Cancel', className: 'btn btn-ghost', onClick: () => app.closeModal() },
+      {
+        label: '💾 Save Changes',
+        className: 'btn btn-primary',
+        onClick: async () => {
+          const title = document.getElementById('er-title')?.value?.trim() || ride.title || 'Indoor Ride';
+          const rpeVal = Number(document.getElementById('er-rpe')?.value || 0);
+          const notes = (document.getElementById('er-notes')?.value || '').trim();
+          await app.updateRideMetadata(ride.id, {
+            title,
+            rpe: rpeVal >= 1 && rpeVal <= 10 ? rpeVal : null,
+            notes,
+          });
+          app.closeModal();
+        },
+      },
+    ],
+  });
+
+  document.getElementById('edit-ride-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const title = document.getElementById('er-title')?.value?.trim() || ride.title || 'Indoor Ride';
+    const rpeVal = Number(document.getElementById('er-rpe')?.value || 0);
+    const notes = (document.getElementById('er-notes')?.value || '').trim();
+    await app.updateRideMetadata(ride.id, {
+      title,
+      rpe: rpeVal >= 1 && rpeVal <= 10 ? rpeVal : null,
+      notes,
+    });
+    app.closeModal();
+  });
+}

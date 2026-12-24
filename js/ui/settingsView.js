@@ -136,6 +136,14 @@ export class SettingsView {
                 <input type="checkbox" id="set-auto-focus" ${s.autoRideFocus !== false ? 'checked' : ''} />
                 Full-screen Ride Cockpit on Start Ride (hides sidebar &amp; enlarges metrics)
               </label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:500;margin-top:6px;cursor:pointer">
+                <input type="checkbox" id="set-auto-pause" ${s.autoPause ? 'checked' : ''} />
+                Auto-pause when stopped pedaling for 5s (auto-resumes on pedal stroke)
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:500;margin-top:6px;cursor:pointer">
+                <input type="checkbox" id="set-power-match" ${s.powerMatch ? 'checked' : ''} />
+                PowerMatch (adjust FTMS trainer ERG target to match standalone Power Meter)
+              </label>
             </div>
           </div>
         </div>
@@ -315,6 +323,27 @@ export class SettingsView {
           </div>
         </div>
 
+        <!-- Desktop App Shell Status / Update -->
+        ${window.veloforgeDesktop?.isDesktop ? `
+        <div class="card" style="${this.app.desktopUpdateInfo?.hasUpdate ? 'border-color:rgba(56,189,248,0.55);background:rgba(56,189,248,0.06)' : ''}">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">🖥️ VeloForge Desktop Shell <span class="badge" style="margin-left:6px;font-family:var(--font-mono)">v${esc(window.veloforgeDesktop.appVersion || '1.0.2')}</span></h3>
+              <div class="card-sub">
+                ${this.app.desktopUpdateInfo?.hasUpdate
+                  ? `A newer Windows Desktop shell (<strong>v${esc(this.app.desktopUpdateInfo.latestVersion)}</strong>) is available with updated Bluetooth/OAuth shell improvements.`
+                  : 'Web updates load automatically from veloforge.xyz. Your Windows desktop shell is up to date.'}
+              </div>
+            </div>
+            ${this.app.desktopUpdateInfo?.hasUpdate ? `
+              <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
+                ⬇ Download v${esc(this.app.desktopUpdateInfo.latestVersion)} (.exe)
+              </a>
+            ` : ''}
+          </div>
+        </div>
+        ` : ''}
+
         <!-- Desktop & Mobile App Install -->
         ${!window.veloforgeDesktop?.isDesktop ? `
         <div class="card">
@@ -422,6 +451,8 @@ export class SettingsView {
         audioCues: this.container.querySelector('#set-audio').checked,
         wakeLock: this.container.querySelector('#set-wakelock').checked,
         autoRideFocus: this.container.querySelector('#set-auto-focus').checked,
+        autoPause: this.container.querySelector('#set-auto-pause').checked,
+        powerMatch: this.container.querySelector('#set-power-match').checked,
       };
       await this.app.updateSettings(next);
       this.render();

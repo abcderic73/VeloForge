@@ -8,9 +8,10 @@ import { expandWorkoutBlocks } from './parser.js';
 import { audioCues } from '../utils/audio.js';
 
 export class WorkoutEngine {
-  constructor({ getFtp, onTargetChange, onComplete } = {}) {
+  constructor({ getFtp, onTargetChange, onSegmentChange, onComplete } = {}) {
     this.getFtp = getFtp || (() => 250);
     this.onTargetChange = onTargetChange || (() => {});
+    this.onSegmentChange = onSegmentChange || (() => {});
     this.onComplete = onComplete || (() => {});
 
     this.workout = null;
@@ -118,12 +119,13 @@ export class WorkoutEngine {
       audioCues.countdownTick();
     }
 
-    // Segment transition chime
+    // Segment transition chime + lap callback
     if (state.segIndex !== this._lastSegIndex) {
       if (this._lastSegIndex !== -1) {
         const prev = this.segments[this._lastSegIndex];
         const isHarder = state.segment.powerStart >= prev.powerEnd;
         audioCues.intervalChange(isHarder);
+        this.onSegmentChange({ prevSegment: prev, nextSegment: state.segment, segIndex: state.segIndex });
       }
       this._lastSegIndex = state.segIndex;
     }
@@ -159,8 +161,10 @@ export class WorkoutEngine {
     if (direction > 0) {
       const next = this.segments[state.segIndex + 1];
       if (next) {
+        const prev = state.segment;
         this.elapsedSec = next.startSec;
         this._lastSegIndex = state.segIndex + 1;
+        this.onSegmentChange({ prevSegment: prev, nextSegment: next, segIndex: state.segIndex + 1 });
         this.dispatchCurrentTarget(true);
       }
     } else {
@@ -168,8 +172,11 @@ export class WorkoutEngine {
       if (state.segElapsed > 3) {
         this.elapsedSec = state.segment.startSec;
       } else if (state.segIndex > 0) {
-        this.elapsedSec = this.segments[state.segIndex - 1].startSec;
+        const prev = state.segment;
+        const target = this.segments[state.segIndex - 1];
+        this.elapsedSec = target.startSec;
         this._lastSegIndex = state.segIndex - 1;
+        this.onSegmentChange({ prevSegment: prev, nextSegment: target, segIndex: state.segIndex - 1 });
       } else {
         this.elapsedSec = 0;
       }

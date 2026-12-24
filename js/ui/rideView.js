@@ -75,6 +75,8 @@ export class RideView {
             <button class="btn btn-ghost btn-sm" id="rv-btn-pick-workout">📊 Workout</button>
             <button class="btn btn-ghost btn-sm" id="rv-btn-pick-route">🗺️ Route</button>
             <button class="btn btn-ghost btn-sm hidden" id="rv-btn-clear-mode">✕ Clear</button>
+            <button class="btn btn-ghost btn-sm hidden" id="rv-btn-lap" title="Mark a Manual Lap (L)">🏁 Lap</button>
+            <button class="btn btn-ghost btn-sm hidden" id="rv-btn-minihud" title="Pop out Floating Mini-HUD over YouTube or Netflix">⧉ Mini-HUD</button>
             <button class="btn btn-ghost btn-sm" id="rv-btn-cockpit" title="Toggle Fullscreen Ride Cockpit (hides sidebar, enters fullscreen &amp; scales metrics)">⛶ Fullscreen Cockpit</button>
             <button class="btn btn-success btn-lg" id="rv-btn-start">▶ Start Ride</button>
             <button class="btn btn-ghost hidden" id="rv-btn-pause">⏸ Pause</button>
@@ -230,6 +232,7 @@ export class RideView {
             </div>
             <div class="metric-sub">
               <span id="rv-val-avgcad">Avg 0 rpm</span>
+              <span id="rv-val-cadtgt" class="hidden" style="font-weight:700"></span>
             </div>
           </div>
 
@@ -382,6 +385,8 @@ export class RideView {
       btnPickWorkout: q('rv-btn-pick-workout'),
       btnPickRoute: q('rv-btn-pick-route'),
       btnClearMode: q('rv-btn-clear-mode'),
+      btnLap: q('rv-btn-lap'),
+      btnMiniHud: q('rv-btn-minihud'),
       btnCockpit: q('rv-btn-cockpit'),
       btnStart: q('rv-btn-start'),
       btnPause: q('rv-btn-pause'),
@@ -437,6 +442,7 @@ export class RideView {
       valAvgHr: q('rv-val-avghr'),
       valCad: q('rv-val-cad'),
       valAvgCad: q('rv-val-avgcad'),
+      valCadTarget: q('rv-val-cadtgt'),
       valBalance: q('rv-val-balance'),
       valTime: q('rv-val-time'),
       valRemTotal: q('rv-val-rem-total'),
@@ -487,6 +493,8 @@ export class RideView {
       if (today) this.app.loadWorkoutAndGoToRide(today);
     });
     e.btnClearMode.addEventListener('click', () => this.app.clearActiveWorkoutOrRoute());
+    e.btnLap.addEventListener('click', () => this.app.markLap('manual'));
+    e.btnMiniHud.addEventListener('click', () => this.app.miniHud.toggle());
     e.btnCockpit.addEventListener('click', () => this.app.toggleCockpitFullscreen());
     e.btnStart.addEventListener('click', () => this.app.startOrResumeRide());
     e.btnPause.addEventListener('click', () => this.app.pauseRide());
@@ -602,6 +610,13 @@ export class RideView {
     // Hide mode-switch pickers while actively riding in Cockpit mode to keep transport clean
     e.btnPickWorkout.classList.toggle('hidden', ride.active && this.app.rideFocus);
     e.btnPickRoute.classList.toggle('hidden', ride.active && this.app.rideFocus);
+    e.btnLap.classList.toggle('hidden', !ride.active);
+    const lapCount = (ride.lapBreaks?.length || 0) + 1;
+    e.btnLap.textContent = lapCount > 1 ? `🏁 Lap ${lapCount}` : '🏁 Lap';
+    e.btnMiniHud.classList.toggle('hidden', !this.app.miniHud?.isSupported);
+    e.btnMiniHud.textContent = this.app.miniHud?.isOpen ? '⧉ Close HUD' : '⧉ Mini-HUD';
+    e.btnMiniHud.classList.toggle('btn-primary', Boolean(this.app.miniHud?.isOpen));
+    e.btnMiniHud.classList.toggle('btn-ghost', !this.app.miniHud?.isOpen);
     e.btnCockpit.textContent = this.app.rideFocus ? '↙ Exit Cockpit' : '⛶ Fullscreen Cockpit';
     e.btnCockpit.classList.toggle('btn-primary', this.app.rideFocus);
     e.btnCockpit.classList.toggle('btn-ghost', !this.app.rideFocus);
@@ -734,8 +749,11 @@ export class RideView {
     e.valPower.textContent = displayPower;
     e.valPctFtp.textContent = `${Math.round((displayPower / ftp) * 100)}% FTP`;
     e.valWkg.textContent = `${(displayPower / weight).toFixed(2)} W/kg`;
+    const pmTag = devices.isPowerMatchActive()
+      ? ` • PM ${devices.powerMatchOffset >= 0 ? '+' : ''}${devices.powerMatchOffset}W`
+      : '';
     if (hasWorkout && wState?.targetWatts) {
-      e.valTarget.textContent = `Target ${wState.targetWatts} W`;
+      e.valTarget.textContent = `Target ${wState.targetWatts} W${pmTag}`;
     } else if (hasRoute && rState) {
       e.valTarget.textContent = rState.isSupertuck
         ? '⚡ SUPERTUCK'
@@ -743,7 +761,7 @@ export class RideView {
           ? 'COASTING'
           : `Sim ${rState.gear.primaryLabel}`;
     } else if (devices.mode === 'erg' && !isPassive) {
-      e.valTarget.textContent = `ERG ${devices.targetPower} W`;
+      e.valTarget.textContent = `ERG ${devices.targetPower} W${pmTag}`;
     } else if (devices.mode === 'sim' && !isPassive) {
       const sign = devices.gradePct > 0 ? '+' : '';
       e.valTarget.textContent = `Sim ${sign}${devices.gradePct.toFixed(1)}%`;
@@ -762,9 +780,19 @@ export class RideView {
     e.valHrPct.textContent = hr > 0 ? `${Math.round((hr / maxHr) * 100)}% Max` : 'No HRM';
     e.valAvgHr.textContent = ride.avgHr > 0 ? `Avg ${Math.round(ride.avgHr)}` : 'Avg --';
 
-    // Cadence & Balance
-    e.valCad.textContent = tel.cadence || 0;
+    // Cadence, Target Cadence & Balance
+    const liveCad = tel.cadence || 0;
+    e.valCad.textContent = liveCad;
     e.valAvgCad.textContent = `Avg ${Math.round(ride.avgCadence || 0)} rpm`;
+    const cadTgt = hasWorkout ? wState?.segment?.cadenceTarget : null;
+    if (cadTgt) {
+      const diff = Math.abs(liveCad - cadTgt);
+      e.valCadTarget.textContent = `Target ${cadTgt} rpm`;
+      e.valCadTarget.style.color = liveCad > 0 && diff <= 5 ? '#4ade80' : '#facc15';
+      e.valCadTarget.classList.remove('hidden');
+    } else {
+      e.valCadTarget.classList.add('hidden');
+    }
     if (tel.balanceRight != null) {
       const left = Math.round(100 - tel.balanceRight);
       const right = Math.round(tel.balanceRight);

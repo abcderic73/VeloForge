@@ -12,6 +12,8 @@ import { buildFitBytes } from '../export/fit.js';
 
 const AUTH_STORAGE_KEY = 'veloforge_intervals_auth';
 const PLAN_CACHE_KEY = 'veloforge_intervals_plan_cache_v1';
+const RECENT_CACHE_KEY = 'veloforge_intervals_recent_v1';
+const RECENT_CACHE_TTL_MS = 30 * 60 * 1000;
 const OAUTH_PENDING_KEY = 'veloforge_intervals_oauth_pending';
 const OAUTH_TTL_MS = 15 * 60 * 1000;
 
@@ -358,6 +360,82 @@ export class IntervalsClient {
     this._saveAuth(null);
     this._savePlanCache(null);
     this._clearPendingOAuth();
+    try { localStorage.removeItem(RECENT_CACHE_KEY); } catch {}
+  }
+
+  getCachedRecentActivities() {
+    try {
+      const raw = localStorage.getItem(RECENT_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed?.activities) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Fetch completed cycling activities from Intervals.icu over the last `days` days
+   * (for the indoor + outdoor 7-day weekly summary). Requires ACTIVITY:READ scope.
+   */
+  async fetchRecentActivities({ days = 7, force = false } = {}) {
+    if (!this.isConnected) return { activities: [], fromCache: false };
+    const cached = this.getCachedRecentActivities();
+    if (!force && cached && Date.now() - cached.fetchedAt < RECENT_CACHE_TTL_MS) {
+      return { activities: cached.activities, fromCache: true };
+    }
+
+    try {
+      const today = new Date();
+      const oldest = formatLocalDateYmd(addLocalDays(today, -Math.max(1, days)));
+      const newest = formatLocalDateYmd(today);
+      const qs = new URLSearchParams({ oldest, newest });
+      const res = await this._apiFetch(`/api/v1/athlete/0/activities?${qs.toString()}`);
+
+      if (!res.ok) {
+        return { activities: cached?.activities || [], error: `HTTP ${res.status}` };
+      }
+
+      const raw = await res.json().catch(() => []);
+      const list = Array.isArray(raw) ? raw : [];
+      const activities = [];
+      for (const a of list) {
+        if (!a) continue;
+        const type = String(a.type || '').trim();
+        if (!CYCLING_TYPES.has(type)) continue;
+        const startedAt = Date.parse(a.start_date || a.start_date_local || '');
+        if (!Number.isFinite(startedAt)) continue;
+        const durationSec = Math.max(0, Math.round(Number(a.moving_time || a.elapsed_time || 0)));
+        const distanceMeters = Math.max(0, Math.round(Number(a.distance || 0)));
+        const tss = Math.max(0, Math.round(Number(a.icu_training_load || 0)));
+        const npWatts = Math.round(Number(a.icu_weighted_avg_watts || a.icu_average_watts || 0));
+        activities.push({
+          source: 'intervals',
+          externalId: String(a.id),
+          intervalsActivityId: String(a.id),
+          stravaActivityId: a.strava_id ? String(a.strava_id) : null,
+          externalRef: String(a.external_id || ''),
+          title: String(a.name || 'Intervals.icu Ride'),
+          startedAt,
+          durationSec,
+          distanceMeters,
+          npWatts,
+          tss,
+          isIndoor: Boolean(a.trainer || type === 'VirtualRide' || type === 'IndoorCycling'),
+        });
+      }
+
+      try {
+        localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ fetchedAt: Date.now(), activities }));
+      } catch {}
+      return { activities, fromCache: false };
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (/denied access|permission scope|403/i.test(msg)) {
+        return { activities: [], needsReconnect: true };
+      }
+      return { activities: cached?.activities || [], error: msg || 'Offline' };
+    }
   }
 
   async _apiFetch(path, options = {}) {

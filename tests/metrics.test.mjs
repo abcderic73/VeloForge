@@ -16,6 +16,10 @@ import {
   formatDistance,
   formatElevation,
   summarizeWorkoutSegments,
+  computePeakPowers,
+  estimateFtpFromRide,
+  computePowerMatchOffset,
+  computeWeeklySummary,
 } from '../js/utils/metrics.js';
 
 describe('Cycling Zones', () => {
@@ -123,5 +127,79 @@ describe('Formatting & Workout Summary Helpers', () => {
     assert.equal(summary.ifactor, 1);
     assert.equal(summary.tss, 100);
     assert.equal(summary.kj, 900);
+  });
+});
+
+describe('Phase 5 Analytics: Peak Powers, FTP Estimation, PowerMatch & Weekly Summary', () => {
+  it('computes peak 5s, 1m, 5m, and 20m average powers accurately', () => {
+    // 100s ride: 200W baseline with a 5s sprint @ 600W
+    const samples = Array.from({ length: 100 }, (_, i) => ({ p: i >= 40 && i < 45 ? 600 : 200 }));
+    const peaks = computePeakPowers(samples, [5, 60, 300, 1200]);
+    assert.equal(peaks[5], 600);
+    assert.equal(peaks[60], Math.round((5 * 600 + 55 * 200) / 60));
+    assert.equal(peaks[300], null);
+    assert.equal(peaks[1200], null);
+  });
+
+  it('estimates FTP from 20-minute FTP tests (95%) and Ramp tests (75%)', () => {
+    const samples20m = Array.from({ length: 1200 }, () => ({ p: 300 }));
+    const est20 = estimateFtpFromRide(
+      { title: '20-Min FTP Test', samples: samples20m },
+      { workout: { category: 'Test', name: '20-Min FTP Test' }, currentFtp: 250 }
+    );
+    assert.equal(est20.estimatedFtp, 285);
+    assert.equal(est20.isExplicitTest, true);
+    assert.equal(est20.isBreakthrough, true);
+
+    const samplesRamp = Array.from({ length: 180 }, (_, i) => ({ p: i >= 120 ? 360 : 180 }));
+    const estRamp = estimateFtpFromRide(
+      { title: 'Ramp Test', samples: samplesRamp },
+      { workout: { category: 'Test', name: 'Ramp Test' }, currentFtp: 250 }
+    );
+    assert.equal(estRamp.estimatedFtp, 270);
+  });
+
+  it('computes signed PowerMatch ERG offsets and clamps safely', () => {
+    // Trainer reports 200W while Power Meter reports 180W -> add positive offset
+    const up = computePowerMatchOffset({ pmPower: 180, trainerPower: 200, currentOffset: 0, alpha: 0.5 });
+    assert.equal(up, 10);
+
+    // Trainer reports 200W while Power Meter reports 220W -> subtract offset
+    const down = computePowerMatchOffset({ pmPower: 220, trainerPower: 200, currentOffset: 0, alpha: 0.5 });
+    assert.equal(down, -10);
+
+    // Clamps to +/- maxOffset
+    const clamped = computePowerMatchOffset({ pmPower: 100, trainerPower: 300, currentOffset: 45, maxOffset: 50, alpha: 1 });
+    assert.equal(clamped, 50);
+
+    // Ignores coasting / near-zero power
+    const coast = computePowerMatchOffset({ pmPower: 0, trainerPower: 0, currentOffset: 12 });
+    assert.equal(coast, 12);
+  });
+
+  it('aggregates 7-day weekly summary across VeloForge, Intervals.icu, and Strava without double-counting', () => {
+    const now = Date.UTC(2026, 11, 23, 20, 0, 0);
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    const localRides = [
+      { id: 'r1', startedAt: now - 1 * dayMs, durationSec: 3600, distanceMeters: 30000, tss: 70, stravaActivityId: '999', simulated: false },
+      { id: 'r-sim', startedAt: now - 1 * dayMs, durationSec: 1800, distanceMeters: 15000, tss: 40, simulated: true },
+      { id: 'r-old', startedAt: now - 10 * dayMs, durationSec: 3600, distanceMeters: 30000, tss: 80, simulated: false },
+    ];
+    const externalActivities = [
+      // Duplicate of r1 via stravaActivityId -> must be ignored
+      { source: 'strava', stravaActivityId: '999', startedAt: now - 1 * dayMs, durationSec: 3600, distanceMeters: 30000, tss: 70, isIndoor: true },
+      // Real outdoor ride synced to BOTH Intervals.icu and Strava -> must count ONCE
+      { source: 'intervals', intervalsActivityId: 'i-1', stravaActivityId: '888', startedAt: now - 2 * dayMs, durationSec: 5400, distanceMeters: 45000, tss: 95, isIndoor: false },
+      { source: 'strava', stravaActivityId: '888', startedAt: now - 2 * dayMs + 30000, durationSec: 5400, distanceMeters: 45000, tss: 90, isIndoor: false },
+    ];
+
+    const summary = computeWeeklySummary({ localRides, externalActivities, ftp: 250, days: 7, nowMs: now });
+    assert.equal(summary.rideCount, 2);
+    assert.equal(summary.indoorCount, 1);
+    assert.equal(summary.outdoorCount, 1);
+    assert.equal(summary.durationSec, 9000);
+    assert.equal(summary.distanceMeters, 75000);
+    assert.equal(summary.tss, 165);
   });
 });

@@ -4,6 +4,82 @@
 // - Bridges Web Bluetooth navigator.bluetooth.requestDevice() to an in-app modal
 // ============================================================================
 
+import { DESKTOP_CONFIG, FEEDBACK_CONFIG } from './config.js';
+
+const DESKTOP_UPDATE_CACHE_KEY = 'veloforge_desktop_update_cache_v1';
+const DESKTOP_UPDATE_TTL_MS = 6 * 60 * 60 * 1000;
+
+function compareSemver(a = '0.0.0', b = '0.0.0') {
+  const pa = String(a).replace(/^[^0-9]*/, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^[^0-9]*/, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * When running inside VeloForge Desktop (Electron), check if a newer Windows desktop
+ * shell version has been published (via DESKTOP_CONFIG.latestVersion or GitHub desktop-v* tags).
+ */
+export async function checkDesktopUpdate() {
+  const desktop = window.veloforgeDesktop;
+  if (!desktop?.isDesktop) return null;
+
+  const currentVersion = desktop.appVersion || '1.0.2';
+  let latestVersion = DESKTOP_CONFIG.latestVersion || currentVersion;
+
+  try {
+    const cachedRaw = localStorage.getItem(DESKTOP_UPDATE_CACHE_KEY);
+    if (cachedRaw) {
+      const cached = JSON.parse(cachedRaw);
+      if (cached?.latestVersion && Date.now() - Number(cached.fetchedAt || 0) < DESKTOP_UPDATE_TTL_MS) {
+        if (compareSemver(cached.latestVersion, latestVersion) > 0) {
+          latestVersion = cached.latestVersion;
+        }
+        return {
+          currentVersion,
+          latestVersion,
+          hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+          installerUrl: DESKTOP_CONFIG.windowsInstallerUrl,
+        };
+      }
+    }
+
+    const repo = FEEDBACK_CONFIG?.repo || 'abcderic73/VeloForge';
+    const res = await fetch(`https://api.github.com/repos/${repo}/tags?per_page=20`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (res.ok) {
+      const tags = await res.json();
+      if (Array.isArray(tags)) {
+        for (const t of tags) {
+          const m = String(t?.name || '').match(/^desktop-v(\d+\.\d+\.\d+)$/i);
+          if (m && compareSemver(m[1], latestVersion) > 0) {
+            latestVersion = m[1];
+          }
+        }
+      }
+      try {
+        localStorage.setItem(DESKTOP_UPDATE_CACHE_KEY, JSON.stringify({
+          fetchedAt: Date.now(),
+          latestVersion,
+        }));
+      } catch {}
+    }
+  } catch {
+    // Offline or GitHub rate-limited — fall back to DESKTOP_CONFIG.latestVersion
+  }
+
+  return {
+    currentVersion,
+    latestVersion,
+    hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+    installerUrl: DESKTOP_CONFIG.windowsInstallerUrl,
+  };
+}
+
 function escHtml(s = '') {
   return String(s).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',

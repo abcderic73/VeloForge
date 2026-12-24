@@ -103,6 +103,25 @@ describe('Binary .FIT Exporter', () => {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     assert.equal(view.getUint16(bytes.length - 2, true), verifyFitCrc(bytes, 0, bytes.length - 2));
   });
+
+  it('writes valid multi-lap FIT files when ride.laps contains interval/manual laps', () => {
+    const singleLapRide = makeSampleRide({ withGps: false });
+    const multiLapRide = {
+      ...singleLapRide,
+      laps: [
+        { startSec: 0, endSec: 20, trigger: 'workout', label: 'Warmup' },
+        { startSec: 20, endSec: 40, trigger: 'workout', label: 'Interval 1' },
+        { startSec: 40, endSec: 60, trigger: 'manual', label: 'Cooldown' },
+      ],
+    };
+    const singleBytes = buildFitBytes(singleLapRide, { includeGps: false });
+    const multiBytes = buildFitBytes(multiLapRide, { includeGps: false });
+    const view = new DataView(multiBytes.buffer, multiBytes.byteOffset, multiBytes.byteLength);
+
+    assert.ok(multiBytes.length > singleBytes.length, 'Multi-lap FIT must contain extra lap data messages');
+    assert.equal(view.getUint16(12, true), verifyFitCrc(multiBytes, 0, 12), 'Multi-lap header CRC mismatch');
+    assert.equal(view.getUint16(multiBytes.length - 2, true), verifyFitCrc(multiBytes, 0, multiBytes.length - 2), 'Multi-lap file CRC mismatch');
+  });
 });
 
 describe('TCX Exporter', () => {
@@ -118,5 +137,20 @@ describe('TCX Exporter', () => {
 
     assert.doesNotMatch(xmlIndoor, /<LatitudeDegrees>/);
     assert.match(xmlIndoor, /<ns3:Watts>221<\/ns3:Watts>/);
+  });
+
+  it('emits multiple <Lap> blocks in TCX when ride.laps is populated', () => {
+    const ride = {
+      ...makeSampleRide({ withGps: false }),
+      laps: [
+        { startSec: 0, endSec: 30, trigger: 'workout', label: 'Interval 1' },
+        { startSec: 30, endSec: 60, trigger: 'manual', label: 'Manual Lap' },
+      ],
+    };
+    const xml = buildTcxString(ride, { includeGps: false });
+    const lapMatches = xml.match(/<Lap StartTime=/g) || [];
+    assert.equal(lapMatches.length, 2);
+    assert.match(xml, /<TriggerMethod>Time<\/TriggerMethod>/);
+    assert.match(xml, /<TriggerMethod>Manual<\/TriggerMethod>/);
   });
 });

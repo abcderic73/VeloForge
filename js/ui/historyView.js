@@ -11,6 +11,7 @@ import {
   distUnit,
   speedUnit,
   getPowerZone,
+  computePeakPowers,
 } from '../utils/metrics.js';
 import { drawHistoryDetailChart } from '../charts/canvasCharts.js';
 import { downloadFit } from '../export/fit.js';
@@ -47,6 +48,10 @@ export class HistoryView {
     const selected = rides.find((r) => r.id === this.selectedRideId) || rides[0];
     const zoneDist = computePowerZoneDistribution(selected.samples || [], selected.ftpUsed || ftp || 250);
     const hasGps = (selected.samples || []).some((s) => s.lat != null && s.lon != null);
+    const weightKg = this.app.settings.weightKg || 75;
+    const peaks = computePeakPowers(selected.samples || [], [5, 60, 300, 1200]);
+    const allTimePeaks = computeAllTimePeaks(rides);
+    const lapRows = computeDisplayLapRows(selected);
 
     this.container.innerHTML = `
       <div class="history-layout">
@@ -77,9 +82,10 @@ export class HistoryView {
               <div>
                 <h3 class="card-title" style="font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                   <span>${esc(selected.title || 'Indoor Ride')}</span>
+                  ${selected.rpe ? `<span class="badge" style="background:rgba(56,189,248,0.16);color:var(--accent);font-size:11px">RPE ${selected.rpe}/10</span>` : ''}
                   ${selected.simulated ? `<span class="badge" style="background:rgba(168,85,247,0.18);color:#c084fc;font-size:11px">🎮 Simulated</span>` : ''}
                 </h3>
-                <div class="card-sub">${new Date(selected.startedAt).toLocaleString()} • FTP used: ${selected.ftpUsed || ftp} W</div>
+                <div class="card-sub">${new Date(selected.startedAt).toLocaleString()} • FTP used: ${selected.ftpUsed || ftp} W${selected.laps?.length > 1 ? ` • ${selected.laps.length} laps` : ''}</div>
               </div>
               <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
                 ${hasGps ? `
@@ -110,11 +116,16 @@ export class HistoryView {
                     <button class="btn btn-intervals btn-sm" id="hv-btn-intervals">⬆ Upload to Intervals.icu</button>
                   ` : ''}
                 `}
+                <button class="btn btn-ghost btn-sm" id="hv-btn-edit">✎ Edit</button>
                 <button class="btn btn-primary btn-sm" id="hv-btn-fit">⬇ Export .FIT</button>
                 <button class="btn btn-ghost btn-sm" id="hv-btn-tcx">⬇ Export .TCX</button>
                 <button class="btn btn-danger btn-sm" id="hv-btn-del">🗑️ Delete</button>
               </div>
             </div>
+
+            ${selected.notes ? `
+              <div style="margin-bottom:12px;padding:9px 12px;border-radius:8px;background:var(--bg-0);border:1px solid var(--border);font-size:12.5px;color:var(--text-1);white-space:pre-wrap">${esc(selected.notes)}</div>
+            ` : ''}
 
             <div class="metrics-strip">
               <div class="mini-stat">
@@ -157,6 +168,71 @@ export class HistoryView {
               <canvas id="hv-detail-chart"></canvas>
             </div>
           </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Peak Power Efforts</h3>
+              <span class="card-sub">Best average watts &amp; W/kg (${weightKg} kg)</span>
+            </div>
+            <div class="metrics-strip" style="grid-template-columns:repeat(4,1fr)">
+              ${[
+                { dur: 5, label: '5 sec' },
+                { dur: 60, label: '1 min' },
+                { dur: 300, label: '5 min' },
+                { dur: 1200, label: '20 min' },
+              ].map(({ dur, label }) => {
+                const w = peaks[dur];
+                const isPr = !selected.simulated && w != null && w > 0 && w >= (allTimePeaks[dur] || 0);
+                return `
+                  <div class="mini-stat">
+                    <div class="mini-stat-label" style="display:flex;align-items:center;justify-content:space-between;gap:4px">
+                      <span>${label}</span>
+                      ${isPr ? `<span style="color:#facc15;font-weight:800;font-size:10px">🏆 PR</span>` : ''}
+                    </div>
+                    <div class="mini-stat-value">${w != null ? `${w} W` : '--'}</div>
+                    <div style="font-size:11px;color:var(--text-2);margin-top:2px" class="mono">
+                      ${w != null ? `${(w / weightKg).toFixed(2)} W/kg` : 'Ride shorter'}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          ${lapRows.length > 1 ? `
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Lap Splits (${lapRows.length})</h3>
+              <span class="card-sub">Included automatically in .FIT &amp; .TCX exports</span>
+            </div>
+            <div style="overflow-x:auto">
+              <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border);color:var(--text-2);text-align:left;font-size:11px;text-transform:uppercase">
+                    <th style="padding:6px 8px">#</th>
+                    <th style="padding:6px 8px">Lap</th>
+                    <th style="padding:6px 8px">Duration</th>
+                    <th style="padding:6px 8px">Avg Power</th>
+                    <th style="padding:6px 8px">Avg HR</th>
+                    <th style="padding:6px 8px">Avg Cad</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${lapRows.map((l, idx) => `
+                    <tr style="border-bottom:1px solid var(--border)">
+                      <td class="mono" style="padding:6px 8px;color:var(--text-2)">${idx + 1}</td>
+                      <td style="padding:6px 8px;font-weight:600">${esc(l.label)}</td>
+                      <td class="mono" style="padding:6px 8px">${formatDuration(l.durationSec)}</td>
+                      <td class="mono" style="padding:6px 8px;font-weight:700">${l.avgPower} W</td>
+                      <td class="mono" style="padding:6px 8px">${l.avgHr ? `${l.avgHr} bpm` : '--'}</td>
+                      <td class="mono" style="padding:6px 8px">${l.avgCadence ? `${l.avgCadence} rpm` : '--'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          ` : ''}
 
           <div class="card">
             <div class="card-header">
@@ -240,6 +316,10 @@ export class HistoryView {
       });
     }
 
+    this.container.querySelector('#hv-btn-edit')?.addEventListener('click', () => {
+      this.app.openEditRideModal(selected.id);
+    });
+
     this.container.querySelector('#hv-btn-fit').addEventListener('click', () => {
       const includeGps = hasGps ? this.includeGpsOnExport : false;
       downloadFit(selected, { includeGps });
@@ -273,6 +353,42 @@ export class HistoryView {
       this.render();
     });
   }
+}
+
+function computeAllTimePeaks(rides = []) {
+  const best = { 5: 0, 60: 0, 300: 0, 1200: 0 };
+  for (const r of rides) {
+    if (!r || r.simulated) continue;
+    const p = computePeakPowers(r.samples || [], [5, 60, 300, 1200]);
+    for (const dur of [5, 60, 300, 1200]) {
+      if (p[dur] != null && p[dur] > best[dur]) best[dur] = p[dur];
+    }
+  }
+  return best;
+}
+
+function computeDisplayLapRows(ride) {
+  if (!Array.isArray(ride?.laps) || ride.laps.length < 2) return [];
+  const samples = Array.isArray(ride.samples) ? ride.samples : [];
+  const total = Math.max(1, Math.round(ride.durationSec || samples.length || 1));
+  return ride.laps.map((lap, idx) => {
+    const s0 = Math.max(0, Math.round(Number(lap.startSec) || 0));
+    const s1 = Math.min(total, Math.round(Number(lap.endSec ?? total)));
+    const slice = samples.filter((s) => (s.t || 0) > s0 && (s.t || 0) <= s1);
+    let sumP = 0, pCount = 0, sumHr = 0, hrCount = 0, sumCad = 0, cadCount = 0;
+    for (const pt of slice) {
+      if (pt.p != null) { sumP += pt.p; pCount++; }
+      if (pt.hr > 0) { sumHr += pt.hr; hrCount++; }
+      if (pt.cad > 0) { sumCad += pt.cad; cadCount++; }
+    }
+    return {
+      label: lap.label || (lap.trigger === 'workout' ? `Interval ${idx + 1}` : `Lap ${idx + 1}`),
+      durationSec: Math.max(1, s1 - s0),
+      avgPower: pCount ? Math.round(sumP / pCount) : 0,
+      avgHr: hrCount ? Math.round(sumHr / hrCount) : 0,
+      avgCadence: cadCount ? Math.round(sumCad / cadCount) : 0,
+    };
+  });
 }
 
 function computePowerZoneDistribution(samples, ftp) {

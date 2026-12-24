@@ -114,9 +114,12 @@ export class SensorsView {
           icon: '⚡',
           title: 'Standalone Power Meter',
           protocol: 'Cycling Power Service (0x1818)',
-          desc: 'Crank, spider, or pedal power meters (Assioma, Rally, Quarq, Stages, 4iiii). Overrides trainer power when connected.',
+          desc: status.powerMatchActive
+            ? `PowerMatch ON — automatically trimming trainer ERG target (${status.powerMatchOffset >= 0 ? '+' : ''}${status.powerMatchOffset}W) to match your power meter.`
+            : 'Crank, spider, or pedal power meters (Assioma, Rally, Quarq, Stages, 4iiii). Overrides trainer power when connected (enable PowerMatch in Settings for ERG control).',
           connected: status.power.connected,
           reconnecting: status.power.reconnecting,
+          statusText: status.power.connected && status.powerMatchActive ? `Connected (PowerMatch ${status.powerMatchOffset >= 0 ? '+' : ''}${status.powerMatchOffset}W)` : undefined,
           deviceName: status.power.name,
           supported,
           liveHtml: status.power.connected

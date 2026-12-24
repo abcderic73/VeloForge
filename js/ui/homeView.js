@@ -2,7 +2,14 @@
 // Home Landing View — Personalized Greeting, Ride Mode Cards & Sensor Strip
 // ============================================================================
 
-import { formatDuration, formatDurationLong, summarizeWorkoutSegments } from '../utils/metrics.js';
+import {
+  formatDuration,
+  formatDurationLong,
+  formatDistance,
+  distUnit,
+  summarizeWorkoutSegments,
+} from '../utils/metrics.js';
+import { DESKTOP_CONFIG } from '../config.js';
 import { expandWorkoutBlocks } from '../workouts/parser.js';
 
 const SENSOR_ITEMS = [
@@ -60,8 +67,34 @@ export class HomeView {
       ? summarizeWorkoutSegments(expandWorkoutBlocks(todayPlanned.blocks), ftp)
       : null;
 
+    const weekly = this.app.getWeeklySummary();
+    const units = this.app.settings.units || 'metric';
+    const sourceLabels = ['VeloForge'];
+    if (this.app.strava.isConnected && !this.app.externalNeedsReconnect?.strava) sourceLabels.push('Strava');
+    if (this.app.intervals.isConnected && !this.app.externalNeedsReconnect?.intervals) sourceLabels.push('Intervals.icu');
+    const reconnectNeeded = [
+      this.app.externalNeedsReconnect?.strava ? 'Strava' : null,
+      this.app.externalNeedsReconnect?.intervals ? 'Intervals.icu' : null,
+    ].filter(Boolean);
+    const desktopUpdate = this.app.desktopUpdateInfo?.hasUpdate && !this.app._desktopUpdateDismissed
+      ? this.app.desktopUpdateInfo
+      : null;
+
     this.container.innerHTML = `
       <div class="home-layout">
+        ${desktopUpdate ? `
+          <div class="alert alert-info" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div>
+              <strong>🖥️ VeloForge Desktop v${esc(desktopUpdate.latestVersion)} Available</strong>
+              <span style="margin-left:6px;opacity:0.9">A newer Windows desktop installer is out (currently running v${esc(desktopUpdate.currentVersion)}).</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <a class="btn btn-primary btn-sm" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">⬇ Download .exe</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="home-btn-dismiss-update">Dismiss</button>
+            </div>
+          </div>
+        ` : ''}
+
         ${ride.active ? `
           <div class="home-active-ride">
             <div class="home-active-ride-info">
@@ -166,6 +199,46 @@ export class HomeView {
           </button>
         </div>
 
+        <section class="home-weekly-card card" aria-label="Last 7 days training summary">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:13px;font-weight:700;color:var(--text-0)">📈 Last 7 Days</span>
+              <span class="badge" style="font-size:10.5px;background:rgba(56,189,248,0.14);color:var(--accent)">${esc(sourceLabels.join(' + '))}</span>
+              ${weekly.outdoorCount > 0 ? `<span style="font-size:11.5px;color:var(--text-2)">${weekly.indoorCount} indoor • ${weekly.outdoorCount} outdoor</span>` : ''}
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              ${reconnectNeeded.length ? `
+                <button type="button" class="btn btn-ghost btn-sm" id="home-btn-reconnect-ext" style="font-size:11px;padding:3px 8px;color:#facc15" title="Reconnect to grant read permission for outdoor rides">
+                  Reconnect ${esc(reconnectNeeded.join(' / '))} for outdoor rides →
+                </button>
+              ` : ''}
+              ${(this.app.strava.isConnected || this.app.intervals.isConnected) ? `
+                <button type="button" class="btn btn-ghost btn-sm" id="home-btn-refresh-weekly" style="font-size:11px;padding:3px 8px" ${this.app.externalSyncing ? 'disabled' : ''}>
+                  ${this.app.externalSyncing ? 'Syncing…' : '↻ Sync'}
+                </button>
+              ` : ''}
+            </div>
+          </div>
+          <div class="metrics-strip" style="grid-template-columns:repeat(4,1fr)">
+            <div class="mini-stat">
+              <div class="mini-stat-label">Rides</div>
+              <div class="mini-stat-value">${weekly.rideCount}</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Time</div>
+              <div class="mini-stat-value">${weekly.durationSec > 0 ? formatDurationLong(weekly.durationSec) : '0m'}</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Distance</div>
+              <div class="mini-stat-value">${formatDistance(weekly.distanceMeters, units)} ${distUnit(units)}</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Weekly TSS</div>
+              <div class="mini-stat-value">${weekly.tss}</div>
+            </div>
+          </div>
+        </section>
+
         <section class="home-sensor-strip" aria-label="Sensor status">
           <div class="home-sensor-strip-head">
             <span class="home-sensor-strip-title">📡 Sensors</span>
@@ -229,6 +302,19 @@ export class HomeView {
 
     this.container.querySelector('#home-btn-sensors')?.addEventListener('click', () => {
       this.app.navigate('sensors');
+    });
+
+    this.container.querySelector('#home-btn-refresh-weekly')?.addEventListener('click', () => {
+      this.app.syncExternalActivities({ force: true, silent: false });
+    });
+
+    this.container.querySelector('#home-btn-reconnect-ext')?.addEventListener('click', () => {
+      this.app.navigate('settings');
+    });
+
+    this.container.querySelector('#home-btn-dismiss-update')?.addEventListener('click', () => {
+      this.app._desktopUpdateDismissed = true;
+      this.render();
     });
 
     this.container.querySelectorAll('[data-home-sensor]').forEach((btn) => {

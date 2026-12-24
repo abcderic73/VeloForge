@@ -117,6 +117,73 @@ function writeData(out, localMsgNum, fields, values) {
   }
 }
 
+function buildLapSummaries(ride, startMs, totalDurationSec) {
+  const samples = Array.isArray(ride.samples) ? ride.samples : [];
+  const rawLaps = Array.isArray(ride.laps) && ride.laps.length > 0 ? ride.laps : null;
+
+  if (!rawLaps) {
+    return [{
+      startSec: 0,
+      endSec: totalDurationSec,
+      durationSec: totalDurationSec,
+      distanceMeters: Number(ride.distanceMeters || 0),
+      avgPower: ride.avgPower || 0,
+      maxPower: ride.maxPower || 0,
+      avgHr: ride.avgHr || 0,
+      maxHr: ride.maxHr || 0,
+      avgCadence: ride.avgCadence || 0,
+      trigger: 'manual',
+    }];
+  }
+
+  const out = [];
+  for (const lap of rawLaps) {
+    const s0 = Math.max(0, Math.round(Number(lap.startSec) || 0));
+    const s1 = Math.min(totalDurationSec, Math.round(Number(lap.endSec ?? totalDurationSec)));
+    const dur = Math.max(1, s1 - s0);
+    const slice = samples.filter((s) => (s.t || 0) > s0 && (s.t || 0) <= s1);
+
+    let sumP = 0, maxP = 0, pCount = 0;
+    let sumHr = 0, maxHr = 0, hrCount = 0;
+    let sumCad = 0, cadCount = 0;
+    for (const pt of slice) {
+      if (pt.p != null) {
+        sumP += pt.p;
+        if (pt.p > maxP) maxP = pt.p;
+        pCount++;
+      }
+      if (pt.hr > 0) {
+        sumHr += pt.hr;
+        if (pt.hr > maxHr) maxHr = pt.hr;
+        hrCount++;
+      }
+      if (pt.cad > 0) {
+        sumCad += pt.cad;
+        cadCount++;
+      }
+    }
+
+    const prevDist = samples.find((s) => (s.t || 0) >= s0)?.d ?? 0;
+    const endDist = slice.length ? (slice[slice.length - 1].d ?? prevDist) : prevDist;
+    const distM = Math.max(0, s0 === 0 ? endDist : endDist - prevDist);
+
+    out.push({
+      startSec: s0,
+      endSec: s1,
+      durationSec: dur,
+      distanceMeters: distM,
+      avgPower: pCount ? sumP / pCount : 0,
+      maxPower: maxP,
+      avgHr: hrCount ? sumHr / hrCount : 0,
+      maxHr,
+      avgCadence: cadCount ? sumCad / cadCount : 0,
+      trigger: lap.trigger || 'manual',
+    });
+  }
+
+  return out.length ? out : buildLapSummaries({ ...ride, laps: null }, startMs, totalDurationSec);
+}
+
 export function buildFitBytes(ride, { includeGps = true } = {}) {
   const data = new ByteBuffer(Math.max(4096, (ride.samples?.length || 60) * 20));
   const startMs = ride.startedAt || Date.now();
@@ -224,6 +291,7 @@ export function buildFitBytes(ride, { includeGps = true } = {}) {
   const calories = Math.min(65534, Math.max(0, Math.round(ride.kj || 0)));
 
   // ---- Local 3: lap (Global 19) ----
+  const lapSummaries = buildLapSummaries(ride, startMs, durationSec);
   const lapFields = [
     [253, BASE.UINT32], // timestamp
     [2, BASE.UINT32],   // start_time
@@ -239,10 +307,21 @@ export function buildFitBytes(ride, { includeGps = true } = {}) {
     [39, BASE.ENUM],    // sub_sport: 58 = virtual_activity (with GPS) or 6 = indoor_cycling
   ];
   writeDefinition(data, 3, 19, lapFields);
-  writeData(data, 3, lapFields, [
-    endFit, startFit, totalTimeMs, totalTimeMs, totalDistCm,
-    avgPower, maxPower, avgHr, maxHr, avgCad, 2, subSport,
-  ]);
+  for (const lap of lapSummaries) {
+    const lapStartFit = toFitTimestamp(startMs + lap.startSec * 1000);
+    const lapEndFit = toFitTimestamp(startMs + lap.endSec * 1000);
+    const lapTimeMs = lap.durationSec * 1000;
+    const lapDistCm = Math.max(0, Math.round((lap.distanceMeters || 0) * 100));
+    const lapAvgP = lap.avgPower > 0 ? Math.min(65534, Math.round(lap.avgPower)) : 0xffff;
+    const lapMaxP = lap.maxPower > 0 ? Math.min(65534, Math.round(lap.maxPower)) : 0xffff;
+    const lapAvgHr = lap.avgHr > 0 ? Math.min(254, Math.round(lap.avgHr)) : 0xff;
+    const lapMaxHr = lap.maxHr > 0 ? Math.min(254, Math.round(lap.maxHr)) : 0xff;
+    const lapAvgCad = lap.avgCadence > 0 ? Math.min(254, Math.round(lap.avgCadence)) : 0xff;
+    writeData(data, 3, lapFields, [
+      lapEndFit, lapStartFit, lapTimeMs, lapTimeMs, lapDistCm,
+      lapAvgP, lapMaxP, lapAvgHr, lapMaxHr, lapAvgCad, 2, subSport,
+    ]);
+  }
 
   // ---- Local 4: session (Global 18) ----
   const totalAscent = hasAltitude && ride.elevationGainM > 0 ? Math.min(65534, Math.round(ride.elevationGainM)) : 0xffff;
@@ -273,7 +352,7 @@ export function buildFitBytes(ride, { includeGps = true } = {}) {
   writeData(data, 4, sessionFields, [
     endFit, startFit, 2, subSport, totalTimeMs, totalTimeMs, totalDistCm,
     calories, avgSpeedMmS, avgHr, maxHr, avgCad, avgPower, maxPower, totalAscent,
-    np, tss10, if1000, workJ, 0, 1,
+    np, tss10, if1000, workJ, 0, lapSummaries.length,
   ]);
 
   // ---- Local 5: activity (Global 34) ----
