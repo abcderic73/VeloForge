@@ -7,6 +7,8 @@
       "namespace": "android_app",
       "package_name": "xyz.veloforge.app",
       "sha256_cert_fingerprints": [
+        "01:32:7D:16:81:2D:D3:47:97:6C:F4:FD:BC:54:3B:EF:D4:45:CE:6B:09:1B:BD:88:D1:F2:21:76:C3:8B:24:03",
+        "46:70:E3:53:00:9B:2B:72:2F:60:34:F1:74:B1:CB:4F:43:92:DE:E2:1D:04:32:19:D1:B8:A6:26:C4:83:72:98",
         "5D:C0:A1:1C:9D:88:C9:B9:1F:5C:33:79:C3:D7:84:3C:BD:F5:7B:20:A7:AF:90:DC:13:FD:BA:C8:24:09:3D:FF"
       ]
     }
