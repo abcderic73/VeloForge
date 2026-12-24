@@ -34,7 +34,7 @@ import {
   hasUnreadChangelog,
 } from './changelog.js';
 import { handleDesktopOAuthRelay, initDesktopBridge, checkDesktopUpdate } from './desktopBridge.js';
-import { initPwa, triggerPwaInstall } from './pwa.js';
+import { initPwa, triggerPwaInstall, openAndroidBetaModal } from './pwa.js';
 import {
   openEditNameModal,
   openControllerMappingModal,
@@ -477,6 +477,10 @@ class VeloForgeApp {
 
   async triggerPwaInstall() {
     return triggerPwaInstall(this);
+  }
+
+  openAndroidBetaModal() {
+    openAndroidBetaModal(this);
   }
 
   _applyLayoutChrome() {

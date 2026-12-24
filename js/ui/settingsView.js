@@ -359,6 +359,9 @@ export class SettingsView {
                   📱 Install Browser / Mobile App
                 </button>
               ` : ''}
+              <button type="button" class="btn btn-ghost btn-sm" id="set-btn-android-beta">
+                ▶ Android Beta (Google Play)
+              </button>
               <a class="btn btn-primary btn-sm" id="set-btn-download-windows" href="${DESKTOP_CONFIG.windowsInstallerUrl}" style="text-decoration:none">
                 ⬇ Windows Installer (.exe)
               </a>
@@ -576,6 +579,10 @@ export class SettingsView {
 
     this.container.querySelector('#set-btn-install-mobile')?.addEventListener('click', () => {
       this.app.triggerPwaInstall();
+    });
+
+    this.container.querySelector('#set-btn-android-beta')?.addEventListener('click', () => {
+      this.app.openAndroidBetaModal();
     });
 
     this.container.querySelectorAll('#set-btn-download-windows, #set-btn-download-desktop-update').forEach((link) => {

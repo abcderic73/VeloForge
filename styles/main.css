@@ -3198,6 +3198,11 @@ button, input, select, textarea {
   color: #f59e0b;
 }
 
+.install-opt-badge-beta {
+  background: rgba(34, 197, 94, 0.16);
+  color: #22c55e;
+}
+
 .install-option-soon {
   border-top: 1px solid var(--border);
   border-radius: 0 0 var(--radius-sm) var(--radius-sm);
