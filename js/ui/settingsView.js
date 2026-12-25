@@ -345,8 +345,20 @@ export class SettingsView {
         </div>
         ` : ''}
 
-        <!-- Desktop & Mobile App Install -->
-        ${!window.veloforgeDesktop?.isDesktop ? `
+        <!-- Standalone Mobile/Tablet App Status -->
+        ${!window.veloforgeDesktop?.isDesktop && this.app._pwaInfo?.isStandalonePwa ? `
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">📱 VeloForge App <span class="badge" style="margin-left:6px;background:rgba(34,197,94,0.16);color:#22c55e;font-family:var(--font-mono)">v${getLatestVersion()}</span></h3>
+              <div class="card-sub">Running in standalone app mode — updates load automatically whenever you're online.</div>
+            </div>
+          </div>
+        </div>
+        ` : ''}
+
+        <!-- Desktop & Mobile App Install (web browsers only) -->
+        ${!window.veloforgeDesktop?.isDesktop && !this.app._pwaInfo?.isStandalonePwa ? `
         <div class="card">
           <div class="card-header" style="flex-wrap:wrap">
             <div>
@@ -354,11 +366,9 @@ export class SettingsView {
               <div class="card-sub">Install VeloForge standalone on Windows (.exe) or add it to your phone/tablet home screen directly from your browser — no app store required.</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              ${!this.app._pwaInfo?.isStandalonePwa ? `
-                <button type="button" class="btn btn-ghost btn-sm" id="set-btn-install-mobile">
-                  📱 Install Browser / Mobile App
-                </button>
-              ` : ''}
+              <button type="button" class="btn btn-ghost btn-sm" id="set-btn-install-mobile">
+                📱 Install Browser / Mobile App
+              </button>
               <button type="button" class="btn btn-ghost btn-sm" id="set-btn-android-beta">
                 ▶ Android Beta (Google Play)
               </button>

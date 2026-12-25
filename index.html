@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>VeloForge</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="veloforge-logo.png" />
@@ -11,6 +14,19 @@
   <link rel="stylesheet" href="styles/main.css" />
 </head>
 <body>
+  <!-- Branded instant boot splash (visible only in installed standalone app until init completes) -->
+  <div class="app-splash" id="app-splash" aria-hidden="true">
+    <div class="app-splash-inner">
+      <div class="app-splash-logo">
+        <svg viewBox="0 0 32 32" width="44" height="44" fill="none">
+          <path d="M4 22L11 9L17 18L22 11L28 22" stroke="#38bdf8" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="22" cy="11" r="2.75" fill="#22c55e"/>
+        </svg>
+      </div>
+      <div class="app-splash-name">VeloForge</div>
+    </div>
+  </div>
+
   <div class="app-shell" id="app-shell">
     <!-- Sidebar Navigation -->
     <aside class="sidebar" id="sidebar">
@@ -165,6 +181,31 @@
         <section class="view" id="view-settings"></section>
       </div>
     </main>
+
+    <!-- Native Bottom Navigation Bar (shown on phones / compact screens <= 820px) -->
+    <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Quick navigation">
+      <button class="mobile-nav-btn active" type="button" data-view="home" aria-label="Home">
+        <span class="mobile-nav-icon" aria-hidden="true">🏠</span>
+        <span class="mobile-nav-label">Home</span>
+      </button>
+      <button class="mobile-nav-btn" type="button" data-view="ride" aria-label="Ride">
+        <span class="mobile-nav-icon" aria-hidden="true">⚡</span>
+        <span class="mobile-nav-label">Ride</span>
+      </button>
+      <button class="mobile-nav-btn" type="button" data-view="workouts" aria-label="Workouts">
+        <span class="mobile-nav-icon" aria-hidden="true">📊</span>
+        <span class="mobile-nav-label">Workouts</span>
+      </button>
+      <button class="mobile-nav-btn" type="button" data-view="routes" aria-label="Routes">
+        <span class="mobile-nav-icon" aria-hidden="true">🗺️</span>
+        <span class="mobile-nav-label">Routes</span>
+      </button>
+      <button class="mobile-nav-btn" type="button" data-view="sensors" aria-label="Sensors">
+        <span class="mobile-nav-icon" aria-hidden="true">📡</span>
+        <span class="mobile-nav-label">Sensors</span>
+        <span class="mobile-nav-badge hidden" id="mobile-nav-sensor-count">0</span>
+      </button>
+    </nav>
   </div>
 
   <!-- Modal Backdrop -->

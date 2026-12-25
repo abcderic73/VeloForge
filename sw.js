@@ -1,10 +1,11 @@
 // ============================================================================
-// VeloForge Service Worker (Offline Support + Fast GitHub Pages Updates)
-// Strategy: Network-First for app shell (so updates appear immediately when
-// online), falling back seamlessly to cached files when offline.
+// VeloForge Service Worker (Instant Cache-First Launch + Offline Support)
+// Strategy: Cache-First for precached app shell assets so opening the Android
+// app / PWA feels instant (<50ms) like a native app. Pushing a new CACHE_NAME
+// automatically installs updated assets in the background and swaps cleanly.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v45';
+const CACHE_NAME = 'veloforge-v46';
 
 const APP_ASSETS = [
   './',
@@ -82,16 +83,23 @@ self.addEventListener('fetch', (event) => {
   if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Never intercept /.well-known/ verification files
+  if (url.pathname.startsWith('/.well-known/')) return;
 
+  // Cache-First for precached app shell assets -> instant native-app launch
   event.respondWith(
-    fetch(req, { cache: 'no-cache' })
-      .then((networkRes) => {
-        if (networkRes && networkRes.status === 200) {
-          const copy = networkRes.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-        }
-        return networkRes;
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req, { ignoreSearch: req.mode === 'navigate' }).then((cached) => {
+        if (cached) return cached;
+        return fetch(req, { cache: 'no-cache' })
+          .then((networkRes) => {
+            if (networkRes && networkRes.status === 200) {
+              cache.put(req, networkRes.clone()).catch(() => {});
+            }
+            return networkRes;
+          })
+          .catch(() => cache.match('./index.html'));
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+    )
   );
 });

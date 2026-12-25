@@ -281,6 +281,12 @@ class VeloForgeApp {
     // Initialize Firebase Auth & Cloud Sync in the background (non-blocking for offline PWA startup)
     this.cloud.init();
 
+    // Dismiss standalone boot splash smoothly once initial view & local data are ready
+    this._hideBootSplash();
+
+    // Wire native Android Back gesture support in installed standalone app
+    this._initStandaloneBackNav();
+
     // Check for an interrupted ride draft to offer crash/reload recovery
     if (!relayedToDesktop) {
       await this._checkForRecoverableRide();
@@ -288,6 +294,55 @@ class VeloForgeApp {
 
     // 1Hz background-tab-safe heartbeat loop for ride recording, workout engine, and rolling chart
     this._startHeartbeat();
+  }
+
+  _hideBootSplash() {
+    const splash = document.getElementById('app-splash');
+    if (!splash) return;
+    requestAnimationFrame(() => {
+      splash.classList.add('splash-hidden');
+      setTimeout(() => splash.remove(), 260);
+    });
+  }
+
+  _isCompactViewport() {
+    return Boolean(window.matchMedia?.('(max-width: 820px)')?.matches);
+  }
+
+  _haptic(ms = 10) {
+    try {
+      if (window.matchMedia?.('(pointer: coarse)')?.matches && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
+    } catch {}
+  }
+
+  _initStandaloneBackNav() {
+    if (!this._pwaInfo?.isStandalonePwa || this._backNavWired) return;
+    this._backNavWired = true;
+    try {
+      history.replaceState({ vfView: this.currentView || 'home' }, '');
+    } catch {}
+
+    window.addEventListener('popstate', (ev) => {
+      const modalBackdrop = document.getElementById('modal-backdrop');
+      if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
+        this.closeModal();
+        try { history.pushState({ vfView: this.currentView }, ''); } catch {}
+        return;
+      }
+      if (this.cockpitMenuOpen) {
+        this.closeCockpitMenu();
+        try { history.pushState({ vfView: this.currentView }, ''); } catch {}
+        return;
+      }
+      const targetView = ev.state?.vfView || 'home';
+      if (targetView !== this.currentView && this.views[targetView]) {
+        this.navigate(targetView, { fromPopState: true });
+      } else if (this.currentView !== 'home') {
+        this.navigate('home', { fromPopState: true });
+      }
+    });
   }
 
   async reloadAllFromDb() {
@@ -316,12 +371,25 @@ class VeloForgeApp {
   _bindGlobalUI() {
     // Sidebar navigation
     document.querySelectorAll('.nav-btn[data-view]').forEach((btn) => {
-      btn.addEventListener('click', () => this.navigate(btn.dataset.view));
+      btn.addEventListener('click', () => {
+        this._haptic(8);
+        this.navigate(btn.dataset.view);
+      });
+    });
+
+    // Mobile bottom navigation bar (phones & compact portrait screens <= 820px)
+    document.querySelectorAll('.mobile-nav-btn[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._haptic(10);
+        this.navigate(btn.dataset.view);
+      });
     });
 
     // Quick simulator buttons
     const toggleSim = () => {
+      this._haptic(10);
       this.devices.toggleSimulator();
+      if (this._isCompactViewport() && this.cockpitMenuOpen) this.closeCockpitMenu();
       if (this.currentView === 'home') this.views.home.render();
       if (this.currentView === 'sensors') this.views.sensors.render();
       if (this.currentView === 'ride') this.views.ride.render();
@@ -332,9 +400,13 @@ class VeloForgeApp {
     // Light / Dark theme toggle
     document.getElementById('btn-theme-toggle').addEventListener('click', () => this.toggleTheme());
 
-    // Collapsible Sidebar / Ride Cockpit slide-over menu toggle
+    // Collapsible Sidebar / Ride Cockpit / Mobile slide-over menu toggle
     document.getElementById('btn-sidebar-toggle')?.addEventListener('click', () => this.toggleSidebar());
     document.getElementById('sidebar-backdrop')?.addEventListener('click', () => this.closeCockpitMenu());
+    window.matchMedia?.('(max-width: 820px)')?.addEventListener?.('change', () => {
+      if (!this._isCompactViewport() && !this.rideFocus) this.cockpitMenuOpen = false;
+      this._applyLayoutChrome();
+    });
 
     // Keep unified Cockpit + Fullscreen state in sync if user presses Esc to exit browser fullscreen
     document.addEventListener('fullscreenchange', () => {
@@ -354,6 +426,7 @@ class VeloForgeApp {
     const accountBtn = document.getElementById('sidebar-account-btn');
     if (accountBtn) {
       accountBtn.addEventListener('click', () => {
+        if (this._isCompactViewport() && this.cockpitMenuOpen) this.closeCockpitMenu();
         if (this.cloud.isSignedIn) this.navigate('settings');
         else this.openAuthModal('signin');
       });
@@ -362,13 +435,19 @@ class VeloForgeApp {
     // Sidebar Feedback button
     const feedbackBtn = document.getElementById('sidebar-feedback-btn');
     if (feedbackBtn) {
-      feedbackBtn.addEventListener('click', () => this.openFeedbackModal());
+      feedbackBtn.addEventListener('click', () => {
+        if (this._isCompactViewport() && this.cockpitMenuOpen) this.closeCockpitMenu();
+        this.openFeedbackModal();
+      });
     }
 
     // Sidebar Version / Changelog button
     const changelogBtn = document.getElementById('btn-changelog');
     if (changelogBtn) {
-      changelogBtn.addEventListener('click', () => this.openChangelogModal());
+      changelogBtn.addEventListener('click', () => {
+        if (this._isCompactViewport() && this.cockpitMenuOpen) this.closeCockpitMenu();
+        this.openChangelogModal();
+      });
     }
     this._updateVersionChrome();
     // Silently check GitHub Releases for new published highlights (ignores dev/internal commits)
@@ -487,8 +566,10 @@ class VeloForgeApp {
     const shell = document.getElementById('app-shell');
     const toggleBtn = document.getElementById('btn-sidebar-toggle');
     const focusActive = Boolean(this.rideFocus && this.currentView === 'ride');
-    const drawerOpen = Boolean(focusActive && this.cockpitMenuOpen);
-    const railActive = Boolean(this.sidebarCollapsed && !focusActive);
+    const compactDrawer = this._isCompactViewport();
+    const useDrawer = focusActive || compactDrawer;
+    const drawerOpen = Boolean(useDrawer && this.cockpitMenuOpen);
+    const railActive = Boolean(this.sidebarCollapsed && !useDrawer);
 
     if (shell) {
       shell.classList.toggle('ride-focus', focusActive);
@@ -497,9 +578,9 @@ class VeloForgeApp {
     }
 
     if (toggleBtn) {
-      toggleBtn.setAttribute('aria-expanded', String(focusActive ? drawerOpen : !railActive));
-      toggleBtn.title = focusActive
-        ? (drawerOpen ? 'Close menu (B / Esc)' : 'Open navigation menu (B)')
+      toggleBtn.setAttribute('aria-expanded', String(useDrawer ? drawerOpen : !railActive));
+      toggleBtn.title = useDrawer
+        ? (drawerOpen ? 'Close navigation menu' : 'Open navigation menu')
         : railActive
           ? 'Expand sidebar (B)'
           : 'Collapse sidebar to icon rail (B)';
@@ -519,8 +600,9 @@ class VeloForgeApp {
   }
 
   toggleSidebar() {
-    // In Ride Cockpit mode, smoothly slide the navigation menu open/closed without exiting Cockpit
-    if (this.rideFocus && this.currentView === 'ride') {
+    // In Ride Cockpit mode or on compact mobile/phone screens, slide the navigation drawer open/closed
+    if ((this.rideFocus && this.currentView === 'ride') || this._isCompactViewport()) {
+      this._haptic(8);
       this.cockpitMenuOpen = !this.cockpitMenuOpen;
       this._applyLayoutChrome();
       return;
@@ -567,12 +649,22 @@ class VeloForgeApp {
     await this.setRideFocus(!this.rideFocus, { fullscreen: !this.rideFocus });
   }
 
-  navigate(viewName) {
+  navigate(viewName, { fromPopState = false } = {}) {
     if (!this.views[viewName]) return;
+    const prevView = this.currentView;
     this.currentView = viewName;
     this.cockpitMenuOpen = false;
 
+    if (!fromPopState && this._pwaInfo?.isStandalonePwa && this._backNavWired && prevView !== viewName) {
+      try {
+        history.pushState({ vfView: viewName }, '');
+      } catch {}
+    }
+
     document.querySelectorAll('.nav-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.view === viewName);
+    });
+    document.querySelectorAll('.mobile-nav-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.view === viewName);
     });
     document.querySelectorAll('.view').forEach((v) => {
@@ -581,6 +673,10 @@ class VeloForgeApp {
     document.getElementById('view-title').textContent = VIEW_TITLES[viewName] || 'VeloForge';
 
     this._applyLayoutChrome();
+
+    if (this._isCompactViewport() && prevView !== viewName) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
 
     if (viewName === 'ride') this.views.ride.render({ forceCharts: true });
     else this.views[viewName].render();
@@ -2184,6 +2280,12 @@ class VeloForgeApp {
     const countEl = document.getElementById('nav-sensor-count');
     countEl.textContent = status.connectedCount;
     countEl.classList.toggle('connected', status.connectedCount > 0);
+
+    const mobileCountEl = document.getElementById('mobile-nav-sensor-count');
+    if (mobileCountEl) {
+      mobileCountEl.textContent = status.connectedCount;
+      mobileCountEl.classList.toggle('hidden', status.connectedCount <= 0);
+    }
 
     const simPill = document.getElementById('sidebar-sim-pill');
     const simDot = document.getElementById('sidebar-sim-dot');

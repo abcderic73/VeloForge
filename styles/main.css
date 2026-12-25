@@ -2691,8 +2691,8 @@ button, input, select, textarea {
 
 @media (max-width: 820px) {
   .home-layout {
-    padding-top: 10px;
-    gap: 20px;
+    padding-top: 8px;
+    gap: 18px;
   }
   .home-cards-grid {
     grid-template-columns: 1fr;
@@ -2711,47 +2711,89 @@ button, input, select, textarea {
     grid-template-columns: 1fr;
   }
   .sidebar-toggle-btn {
-    display: none;
-  }
-  .app-shell.ride-focus .sidebar-toggle-btn {
     display: inline-grid;
+    width: 38px;
+    height: 38px;
   }
-  .app-shell.sidebar-collapsed .sidebar {
-    padding: 10px 12px;
-    align-items: center;
+  .topbar {
+    padding: 0 12px;
+    height: 54px;
   }
-  .app-shell.sidebar-collapsed .brand-text,
-  .app-shell.sidebar-collapsed .nav-label {
-    max-width: 180px;
-    opacity: 1;
-    pointer-events: auto;
+  .view-title {
+    font-size: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
+  .views-container {
+    padding: 14px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+  .app-shell.ride-focus .views-container {
+    padding: 10px 10px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Slide-over navigation drawer on phones & compact portrait screens */
+  .sidebar,
+  .app-shell.sidebar-collapsed .sidebar,
   .app-shell.ride-focus .sidebar {
     position: fixed;
     top: 0;
     left: 0;
-    width: 224px;
-    height: 100vh;
+    width: 264px;
+    max-width: 82vw;
+    height: 100dvh;
     flex-direction: column;
     align-items: stretch;
-    padding: 18px 14px;
-    border-right: 1px solid var(--border);
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(18px + env(safe-area-inset-bottom, 0px));
+    border-right: 1px solid var(--border-strong);
     border-bottom: none;
+    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.45);
+    z-index: 45;
+    transform: translateX(-100%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    overflow-y: auto;
   }
-  .app-shell.ride-focus .nav-list {
+  .app-shell.menu-open .sidebar,
+  .app-shell.ride-focus.menu-open .sidebar {
+    transform: translateX(0);
+  }
+  .app-shell.menu-open .sidebar-backdrop {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .app-shell.sidebar-collapsed .brand {
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 4px 6px 16px;
+  }
+  .app-shell.sidebar-collapsed .brand-text,
+  .app-shell.sidebar-collapsed .nav-label,
+  .app-shell.sidebar-collapsed .sidebar-label {
+    max-width: 180px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .app-shell.sidebar-collapsed .ftp-chip {
+    max-height: 28px;
+    opacity: 1;
+    padding: 6px 10px;
+    pointer-events: auto;
+  }
+  .app-shell.sidebar-collapsed .nav-list,
+  .app-shell.ride-focus .nav-list,
+  .nav-list {
     flex-direction: column;
+    align-items: stretch;
+    width: 100%;
     flex: 1;
   }
-  .app-shell.ride-focus .sidebar-footer {
-    display: flex;
-  }
-  .app-shell.sidebar-collapsed .nav-list {
-    width: auto;
-  }
-  .app-shell.sidebar-collapsed .nav-btn {
-    width: auto;
+  .app-shell.sidebar-collapsed .nav-btn,
+  .nav-btn {
+    width: 100%;
     height: auto;
-    padding: 8px 10px;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 11px 12px;
   }
   .app-shell.sidebar-collapsed .nav-badge {
     position: static;
@@ -2759,37 +2801,19 @@ button, input, select, textarea {
     padding: 2px 7px;
     font-size: 11px;
   }
+  .sidebar-footer,
+  .app-shell.ride-focus .sidebar-footer {
+    display: flex;
+  }
+  .app-shell.sidebar-collapsed .status-pill .rail-icon {
+    display: none;
+  }
+
   .app-shell.ride-focus .route-charts-grid {
     grid-template-columns: 1fr;
   }
   .app-shell.ride-focus .metric-value {
-    font-size: 46px;
-  }
-  .sidebar {
-    position: static;
-    height: auto;
-    flex-direction: row;
-    align-items: center;
-    padding: 10px 12px;
-    overflow-x: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-  .brand {
-    border-bottom: none;
-    margin-bottom: 0;
-    padding: 0 12px 0 0;
-  }
-  .nav-list {
-    flex-direction: row;
-    flex: initial;
-  }
-  .nav-btn {
-    width: auto;
-    padding: 8px 10px;
-  }
-  .sidebar-footer {
-    display: none;
+    font-size: 44px;
   }
   .metric-value {
     font-size: 36px;
@@ -2799,6 +2823,37 @@ button, input, select, textarea {
   }
   .block-row {
     grid-template-columns: 1fr;
+  }
+  .modal-card {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 28px);
+  }
+  .toast-stack {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    left: 12px;
+  }
+  .app-shell.ride-focus ~ .toast-stack {
+    bottom: 16px;
+  }
+}
+
+@media (max-width: 540px) {
+  .topbar-right {
+    gap: 6px;
+  }
+  .topbar-right .btn-sm {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .metrics-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .card {
+    padding: 14px;
+  }
+  .card-header {
+    gap: 10px;
   }
 }
 
@@ -3294,4 +3349,223 @@ button, input, select, textarea {
   font-weight: 600;
   color: var(--accent);
   flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Native App Feel: Boot Splash, Phone Bottom Navigation & Touch Polish
+   (Scoped so desktop web browsers and Windows .exe keep exact look/feel)
+   ========================================================================== */
+
+/* Branded boot splash: hidden in normal desktop browsers, shown in standalone installed apps */
+.app-splash {
+  display: none;
+}
+
+@media (display-mode: standalone) {
+  .app-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-0);
+    transition: opacity 0.22s ease, visibility 0.22s ease;
+  }
+  .app-splash.splash-hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+.app-splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.app-splash-logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #132235, #0a1420);
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 10px 30px rgba(56, 189, 248, 0.16);
+  display: grid;
+  place-items: center;
+}
+
+.app-splash-name {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-0);
+}
+
+/* Native Bottom Navigation Bar (hidden on desktop; enabled <= 820px) */
+.mobile-bottom-nav {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 32;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 22, 35, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--border-strong);
+}
+
+@media (max-width: 820px) {
+  .mobile-bottom-nav {
+    display: grid;
+  }
+  .app-shell.ride-focus .mobile-bottom-nav {
+    display: none;
+  }
+}
+
+:root[data-theme="light"] .mobile-bottom-nav {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.mobile-nav-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.mobile-nav-btn.active {
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.mobile-nav-icon {
+  font-size: 18px;
+  line-height: 1.1;
+}
+
+.mobile-nav-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mobile-nav-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 19px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--success);
+  color: #052e16;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Native touch, scroll & animation polish for Android/mobile/tablet standalone apps */
+@media (display-mode: standalone), (pointer: coarse) {
+  html, body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  .sidebar,
+  .topbar,
+  .mobile-bottom-nav,
+  .nav-btn,
+  .mobile-nav-btn,
+  .btn,
+  .metric-card,
+  .mini-stat,
+  .home-action-card,
+  .workout-card,
+  .route-card {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input, textarea, select, code, pre {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .btn:active:not(:disabled),
+  .nav-btn:active,
+  .mobile-nav-btn:active,
+  .home-action-card:active {
+    transform: scale(0.97);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .view.active {
+      animation: vf-view-enter 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .modal-backdrop:not(.hidden) .modal-card {
+      animation: vf-modal-enter 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+}
+
+/* Comfortable touch targets on tablet & phone touchscreens (never affects desktop mouse) */
+@media (pointer: coarse) {
+  .nav-btn {
+    min-height: 44px;
+  }
+  .btn:not(.btn-sm) {
+    min-height: 42px;
+  }
+  .btn-sm {
+    min-height: 36px;
+  }
+  .icon-btn {
+    min-width: 38px;
+    min-height: 38px;
+  }
+}
+
+@keyframes vf-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vf-modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
