@@ -204,7 +204,7 @@ export class BuilderView {
       this.render();
     });
 
-    this.container.querySelector('#bv-btn-export').addEventListener('click', () => {
+    this.container.querySelector('#bv-btn-export').addEventListener('click', async () => {
       const xml = serializeToZWO(this._buildWorkoutObject());
       const blob = new Blob([xml], { type: 'application/xml' });
       const filename = `${(this.draft.name || 'custom').replace(/[^a-z0-9-_]+/gi, '_')}.zwo`;

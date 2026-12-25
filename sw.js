@@ -5,7 +5,7 @@
 // automatically installs updated assets in the background and swaps cleanly.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v49';
+const CACHE_NAME = 'veloforge-v50';
 
 const APP_ASSETS = [
   './',
