@@ -56,6 +56,11 @@ import { HistoryView } from './ui/historyView.js';
 import { SensorsView } from './ui/sensorsView.js';
 import { SettingsView } from './ui/settingsView.js';
 
+const BOOT_SPLASH_STARTED_AT = typeof performance !== 'undefined' ? performance.now() : Date.now();
+const BOOT_SPLASH_MIN_MS = 2400;
+const BOOT_SPLASH_REDUCED_MOTION_MS = 600;
+const BOOT_SPLASH_FADE_MS = 480;
+
 const VIEW_TITLES = {
   home: 'Home',
   ride: 'Ride Dashboard',
@@ -299,10 +304,34 @@ class VeloForgeApp {
   _hideBootSplash() {
     const splash = document.getElementById('app-splash');
     if (!splash) return;
-    requestAnimationFrame(() => {
-      splash.classList.add('splash-hidden');
-      setTimeout(() => splash.remove(), 260);
-    });
+
+    const isStandalone =
+      Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
+      window.navigator.standalone === true;
+    if (!isStandalone) {
+      splash.remove();
+      return;
+    }
+
+    const prefersReducedMotion = Boolean(
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    );
+    const minDisplayMs = prefersReducedMotion ? BOOT_SPLASH_REDUCED_MOTION_MS : BOOT_SPLASH_MIN_MS;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const remainingMs = Math.max(0, minDisplayMs - (now - BOOT_SPLASH_STARTED_AT));
+
+    const dismiss = () => {
+      requestAnimationFrame(() => {
+        splash.classList.add('splash-hidden');
+        setTimeout(() => splash.remove(), BOOT_SPLASH_FADE_MS);
+      });
+    };
+
+    if (remainingMs > 0) {
+      setTimeout(dismiss, remainingMs);
+    } else {
+      dismiss();
+    }
   }
 
   _isCompactViewport() {

@@ -14,16 +14,20 @@
   <link rel="stylesheet" href="styles/main.css" />
 </head>
 <body>
-  <!-- Branded instant boot splash (visible only in installed standalone app until init completes) -->
+  <!-- Branded boot splash (visible only in installed standalone app during startup) -->
   <div class="app-splash" id="app-splash" aria-hidden="true">
     <div class="app-splash-inner">
       <div class="app-splash-logo">
         <svg viewBox="0 0 32 32" width="44" height="44" fill="none">
-          <path d="M4 22L11 9L17 18L22 11L28 22" stroke="#38bdf8" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="22" cy="11" r="2.75" fill="#22c55e"/>
+          <path class="app-splash-path" pathLength="100" d="M4 22L11 9L17 18L22 11L28 22" stroke="#38bdf8" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle class="app-splash-dot" cx="22" cy="11" r="2.75" fill="#22c55e"/>
         </svg>
       </div>
       <div class="app-splash-name">VeloForge</div>
+      <div class="app-splash-tagline">Cycling Trainer Studio</div>
+      <div class="app-splash-progress">
+        <div class="app-splash-progress-fill"></div>
+      </div>
     </div>
   </div>
 
