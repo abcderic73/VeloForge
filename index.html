@@ -12,6 +12,18 @@
   <link rel="icon" type="image/png" href="veloforge-logo.png" />
   <link rel="apple-touch-icon" href="veloforge-logo.png" />
   <link rel="stylesheet" href="styles/main.css" />
+  <script>
+    if (window.veloforgeDesktop && window.veloforgeDesktop.isDesktop) {
+      document.documentElement.classList.add('desktop-app');
+      setTimeout(function () {
+        var s = document.getElementById('app-splash');
+        if (s && !s.classList.contains('splash-hidden')) {
+          s.classList.add('splash-hidden');
+          setTimeout(function () { s.remove(); }, 500);
+        }
+      }, 4500);
+    }
+  </script>
 </head>
 <body>
   <!-- Branded boot splash (visible only in installed standalone app during startup) -->

@@ -309,6 +309,7 @@ class VeloForgeApp {
     if (!splash) return;
 
     const isStandalone =
+      Boolean(window.veloforgeDesktop?.isDesktop) ||
       Boolean(window.veloforgeMobile?.isNative) ||
       Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
       window.navigator.standalone === true;
