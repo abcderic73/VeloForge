@@ -8,7 +8,8 @@
   },
   "android": {
     "backgroundColor": "#090d14",
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "adjustMarginsForEdgeToEdge": "force"
   },
   "plugins": {
     "SplashScreen": {
@@ -19,8 +20,15 @@
       "showSpinner": false
     },
     "StatusBar": {
+      "overlaysWebView": false,
       "style": "DARK",
       "backgroundColor": "#0b0f17"
+    },
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com"
+      ]
     },
     "BluetoothLe": {
       "displayStrings": {

@@ -10,6 +10,7 @@ desktop/*.log
 *.apk
 signing-key-info.txt
 signingKey-readme.txt
+google-services.json
 mobile/node_modules/
 mobile/www/
 mobile/android/

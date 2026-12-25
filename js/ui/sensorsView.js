@@ -26,18 +26,23 @@ export class SensorsView {
       return `<span><strong>${s.hr.hr ?? '--'} bpm</strong></span><span style="color:var(--text-2)">${pkts} pkts</span>`;
     })();
 
+    const isNativeMobile = Boolean(window.veloforgeMobile?.isNative);
+    const isWindows = !isNativeMobile && /Windows/i.test(navigator.userAgent || '');
+
     this.container.innerHTML = `
       ${!supported ? `
         <div class="alert alert-warn" style="margin-bottom:16px">
-          <strong>Web Bluetooth is not available in this browser.</strong>
-          To pair real BLE trainers and sensors, open VeloForge in <strong>Chrome, Edge, or Brave</strong> over HTTPS (or localhost).
+          <strong>${isNativeMobile ? 'Bluetooth is not available.' : 'Web Bluetooth is not available in this browser.'}</strong>
+          ${isNativeMobile
+            ? 'Make sure Bluetooth and Nearby Devices permissions are enabled for VeloForge in your device settings.'
+            : 'To pair real BLE trainers and sensors, open VeloForge in <strong>Chrome, Edge, or Brave</strong> over HTTPS (or localhost).'}
           You can still test every feature right now using the <strong>Virtual Trainer Simulator</strong> below!
         </div>
-      ` : `
+      ` : isWindows ? `
         <div class="alert alert-info" style="margin-bottom:16px">
           <strong>Web Bluetooth Tip (Windows + Wahoo):</strong> Do <em>not</em> pair your HR strap or trainer in Windows Bluetooth Settings — if it's already paired there, remove it in Windows Settings first so Chrome can take direct GATT control. Also make sure your phone/watch isn't already connected to it.
         </div>
-      `}
+      ` : ''}
 
       <!-- Passive / Dual-Record Mode (Zwift Companion Recording) -->
       <div class="card" style="margin-bottom:16px;border-color:${status.passiveMode ? 'rgba(56,189,248,0.55)' : 'var(--border)'};background:${status.passiveMode ? 'rgba(56,189,248,0.06)' : 'var(--bg-1)'}">

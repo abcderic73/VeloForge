@@ -250,6 +250,7 @@ export class CloudSyncClient {
   async signOut() {
     if (!this._auth || !this._sdk) return;
     await this._sdk.authMod.signOut(this._auth);
+    try { await window.veloforgeMobile?.signOutNativeGoogle?.(); } catch {}
     this.lastSyncedAt = null;
     this.lastError = null;
   }

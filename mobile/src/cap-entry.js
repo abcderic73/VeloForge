@@ -10,6 +10,7 @@ import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { BleClient } from '@capacitor-community/bluetooth-le';
 import { KeepAwake } from '@capacitor-community/keep-awake';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 
 window.VeloForgeCap = {
   Capacitor,
@@ -23,5 +24,6 @@ window.VeloForgeCap = {
   Style,
   BleClient,
   KeepAwake,
+  FirebaseAuthentication,
   appVersion: typeof __VF_APP_VERSION__ !== 'undefined' ? __VF_APP_VERSION__ : '2.0.0',
 };

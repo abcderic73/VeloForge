@@ -75,6 +75,7 @@ export function initMobileBridge(app) {
     StatusBar,
     Style,
     KeepAwake,
+    FirebaseAuthentication,
   } = cap;
 
   document.documentElement.classList.add('native-mobile-app', `native-${platform}`);
@@ -176,6 +177,17 @@ export function initMobileBridge(app) {
   }
 
   async function signInWithGoogle() {
+    // Prefer 1-tap native Android/iOS Google Sign-In via @capacitor-firebase/authentication
+    if (FirebaseAuthentication?.signInWithGoogle) {
+      const result = await FirebaseAuthentication.signInWithGoogle();
+      const idToken = result?.credential?.idToken || result?.idToken || '';
+      const accessToken = result?.credential?.accessToken || result?.accessToken || '';
+      if (!idToken && !accessToken) {
+        throw new Error('Google sign-in did not return an ID token. Please try again.');
+      }
+      return { idToken, accessToken };
+    }
+
     const nonce = randomNonceHex(16);
     const authUrl = `${CANONICAL_WEB_ORIGIN}/desktop-auth.html?mode=mobile&state=${encodeURIComponent(nonce)}`;
     const res = await awaitBrowserOAuth('google', authUrl, nonce);
@@ -189,6 +201,14 @@ export function initMobileBridge(app) {
       idToken: res?.idToken || '',
       accessToken: res?.accessToken || '',
     };
+  }
+
+  async function signOutNativeGoogle() {
+    if (FirebaseAuthentication?.signOut) {
+      try {
+        await FirebaseAuthentication.signOut();
+      } catch {}
+    }
   }
 
   async function startExternalOAuth({ provider, authorizeUrlTemplate }) {
@@ -214,6 +234,9 @@ export function initMobileBridge(app) {
     if (!StatusBar) return;
     try {
       const isLight = theme === 'light';
+      if (StatusBar.setOverlaysWebView) {
+        await StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+      }
       await StatusBar.setStyle({ style: isLight ? (Style?.Light || 'LIGHT') : (Style?.Dark || 'DARK') });
       if (platform === 'android' && StatusBar.setBackgroundColor) {
         await StatusBar.setBackgroundColor({ color: isLight ? '#f8fafc' : '#0b0f17' });
@@ -293,8 +316,10 @@ export function initMobileBridge(app) {
     platform,
     appVersion: cap.appVersion || '2.0.0',
     oauthRedirectUri: `${CANONICAL_WEB_ORIGIN}/`,
+    usesNativeGoogleAuth: Boolean(FirebaseAuthentication?.signInWithGoogle),
     bluetooth: bleShim,
     signInWithGoogle,
+    signOutNativeGoogle,
     startExternalOAuth,
     setWakeLock,
     syncStatusBarTheme,

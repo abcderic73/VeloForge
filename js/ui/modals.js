@@ -244,8 +244,12 @@ export function openAuthModal(app, initialMode = 'signin') {
       const btn = ev.currentTarget;
       const origHtml = btn.innerHTML;
       btn.disabled = true;
-      if (window.veloforgeDesktop?.isDesktop || window.veloforgeMobile?.isNative) {
+      if (window.veloforgeDesktop?.isDesktop) {
         btn.textContent = 'Continue in your browser…';
+      } else if (window.veloforgeMobile?.isNative) {
+        btn.textContent = window.veloforgeMobile.usesNativeGoogleAuth
+          ? 'Signing in with Google…'
+          : 'Continue in your browser…';
       }
       try {
         const res = await app.cloud.signInWithGoogle();
