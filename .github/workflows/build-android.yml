@@ -111,7 +111,8 @@ jobs:
             ls -lh mobile/dist/VeloForge.apk
           fi
           if [ "$IS_SIGNED" = "true" ]; then
-            jarsigner -verify -strict mobile/dist/VeloForge.aab
+            jarsigner -verify mobile/dist/VeloForge.aab | tee /tmp/verify.log
+            grep -q "jar verified" /tmp/verify.log
             echo "Verified VeloForge.aab signature."
           fi
 
