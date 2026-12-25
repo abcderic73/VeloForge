@@ -47,6 +47,7 @@ for (const dir of ['styles', 'js']) {
 await esbuild.build({
   entryPoints: [path.join(mobileDir, 'src', 'cap-entry.js')],
   bundle: true,
+  platform: 'browser',
   format: 'iife',
   target: ['chrome100', 'safari15'],
   outfile: path.join(wwwDir, 'capacitor-bridge.js'),
@@ -63,7 +64,7 @@ let indexHtml = fs.readFileSync(indexPath, 'utf8');
 if (!indexHtml.includes('native-mobile-app')) {
   indexHtml = indexHtml.replace(
     '</head>',
-    `  <script>document.documentElement.classList.add('native-mobile-app');</script>\n</head>`
+    `  <script>document.documentElement.classList.add('native-mobile-app');setTimeout(function(){var s=document.getElementById('app-splash');if(s&&!s.classList.contains('splash-hidden')){s.classList.add('splash-hidden');setTimeout(function(){s.remove();},500);}},4500);</script>\n</head>`
   );
 }
 

@@ -248,22 +248,43 @@ export function initMobileBridge(app) {
   }
 
   // Install native BLE shim onto navigator.bluetooth so all existing js/ble/* drivers work unchanged
+  let bleShim = null;
   if (BleClient) {
-    const shim = createNativeBluetoothShim(BleClient, {
-      openModal: (cfg) => app.openModal(cfg),
-      closeModal: () => {
-        app._onModalClose = null;
-        app.closeModal();
-      },
-    });
     try {
-      Object.defineProperty(navigator, 'bluetooth', {
-        value: shim,
-        configurable: true,
-        writable: true,
+      bleShim = createNativeBluetoothShim(BleClient, {
+        openModal: (cfg) => app.openModal(cfg),
+        closeModal: () => {
+          app._onModalClose = null;
+          app.closeModal();
+        },
       });
-    } catch {
-      navigator.bluetooth = shim;
+      let installed = false;
+      try {
+        Object.defineProperty(navigator, 'bluetooth', {
+          value: bleShim,
+          configurable: true,
+          writable: true,
+        });
+        installed = true;
+      } catch {}
+      if (!installed) {
+        try {
+          Object.defineProperty(Object.getPrototypeOf(navigator), 'bluetooth', {
+            get: () => bleShim,
+            configurable: true,
+          });
+          installed = true;
+        } catch {}
+      }
+      if (!installed) {
+        try {
+          navigator.bluetooth = bleShim;
+        } catch (err) {
+          console.warn('[MobileBridge] Could not attach navigator.bluetooth shim:', err);
+        }
+      }
+    } catch (err) {
+      console.warn('[MobileBridge] BLE shim initialization failed:', err);
     }
   }
 
@@ -272,6 +293,7 @@ export function initMobileBridge(app) {
     platform,
     appVersion: cap.appVersion || '2.0.0',
     oauthRedirectUri: `${CANONICAL_WEB_ORIGIN}/`,
+    bluetooth: bleShim,
     signInWithGoogle,
     startExternalOAuth,
     setWakeLock,
@@ -284,6 +306,6 @@ export function initMobileBridge(app) {
   };
 
   window.veloforgeMobile = bridge;
-  syncStatusBarTheme(document.documentElement.dataset.theme || 'dark');
+  syncStatusBarTheme(document.documentElement.dataset.theme || 'dark').catch(() => {});
   return bridge;
 }

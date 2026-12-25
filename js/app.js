@@ -586,7 +586,11 @@ class VeloForgeApp {
   }
 
   _initMobileBridge() {
-    initMobileBridge(this);
+    try {
+      initMobileBridge(this);
+    } catch (err) {
+      console.warn('[MobileBridge] Init error:', err);
+    }
   }
 
   _initPwa() {
@@ -2394,7 +2398,13 @@ class VeloForgeApp {
 // Boot application
 const app = new VeloForgeApp();
 window.__veloforge = app; // handy for console debugging
-app.init();
+app.init().catch((err) => {
+  console.error('[VeloForge] Startup error:', err);
+  app._hideBootSplash();
+  try {
+    app.toast(`Startup warning: ${err?.message || err}`, 'error');
+  } catch {}
+});
 
 // Keep exports reachable if ever invoked externally
 export { downloadFit, downloadTcx };
