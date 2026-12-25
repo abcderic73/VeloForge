@@ -70,7 +70,18 @@ if (manifest.includes('android:launchMode="singleTask"')) {
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 console.log('[configure-android] Patched AndroidManifest.xml (BLE permissions + veloforge:// deep link).');
 
-// 2. Patch app/build.gradle (versionCode, versionName, release signingConfigs)
+// 2. Patch variables.gradle (minSdkVersion >= 24 for Google Play Automatic Protection)
+const variablesGradlePath = path.join(androidDir, 'variables.gradle');
+if (fs.existsSync(variablesGradlePath)) {
+  let varsGradle = fs.readFileSync(variablesGradlePath, 'utf8');
+  if (/minSdkVersion\s*=\s*\d+/.test(varsGradle)) {
+    varsGradle = varsGradle.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24');
+    fs.writeFileSync(variablesGradlePath, varsGradle, 'utf8');
+    console.log('[configure-android] Patched variables.gradle (minSdkVersion=24).');
+  }
+}
+
+// 3. Patch app/build.gradle (versionCode, versionName, release signingConfigs)
 const gradlePath = path.join(appDir, 'build.gradle');
 let gradle = fs.readFileSync(gradlePath, 'utf8');
 
