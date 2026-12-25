@@ -3,6 +3,8 @@
 // Compatible with Strava, Garmin Connect, Intervals.icu, TrainingPeaks
 // ============================================================================
 
+import { downloadBlob } from '../utils/download.js';
+
 export function buildTcxString(ride, { includeGps = true } = {}) {
   const startIso = new Date(ride.startedAt).toISOString();
   const samples = ride.samples || [];
@@ -136,14 +138,5 @@ export function downloadTcx(ride, options = {}) {
 }
 
 function triggerDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => {
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, 200);
+  downloadBlob(blob, filename);
 }

@@ -244,7 +244,7 @@ export function openAuthModal(app, initialMode = 'signin') {
       const btn = ev.currentTarget;
       const origHtml = btn.innerHTML;
       btn.disabled = true;
-      if (window.veloforgeDesktop?.isDesktop) {
+      if (window.veloforgeDesktop?.isDesktop || window.veloforgeMobile?.isNative) {
         btn.textContent = 'Continue in your browser…';
       }
       try {

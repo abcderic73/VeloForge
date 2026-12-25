@@ -220,10 +220,11 @@ export class CloudSyncClient {
     await this._ensureReady();
     const { GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential } = this._sdk.authMod;
 
-    // Inside VeloForge Desktop (Electron), complete Google OAuth in the real system browser
-    // and exchange the returned Google OAuth credential with Firebase Auth.
-    if (window.veloforgeDesktop?.signInWithGoogle) {
-      const tokens = await window.veloforgeDesktop.signInWithGoogle();
+    // Inside VeloForge Desktop (Electron) or Native Mobile (Capacitor), complete Google OAuth
+    // in the system browser / Chrome Custom Tab and exchange the returned credential with Firebase.
+    const nativeGoogleSignIn = window.veloforgeDesktop?.signInWithGoogle || window.veloforgeMobile?.signInWithGoogle;
+    if (nativeGoogleSignIn) {
+      const tokens = await nativeGoogleSignIn();
       if (!tokens?.idToken && !tokens?.accessToken) {
         throw new Error('Google sign-in did not return a valid token.');
       }
@@ -285,8 +286,9 @@ export class CloudSyncClient {
       throw new Error('No signed-in account to verify.');
     }
     const { GoogleAuthProvider, reauthenticateWithPopup, reauthenticateWithCredential } = this._sdk.authMod;
-    if (window.veloforgeDesktop?.signInWithGoogle) {
-      const tokens = await window.veloforgeDesktop.signInWithGoogle();
+    const nativeGoogleSignIn = window.veloforgeDesktop?.signInWithGoogle || window.veloforgeMobile?.signInWithGoogle;
+    if (nativeGoogleSignIn) {
+      const tokens = await nativeGoogleSignIn();
       if (!tokens?.idToken && !tokens?.accessToken) {
         throw new Error('Google verification did not return a valid token.');
       }

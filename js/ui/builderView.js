@@ -6,6 +6,7 @@
 import { expandWorkoutBlocks, serializeToZWO } from '../workouts/parser.js';
 import { summarizeWorkoutSegments, formatDurationLong, getPowerZoneByFraction } from '../utils/metrics.js';
 import { drawWorkoutThumb } from '../charts/canvasCharts.js';
+import { downloadBlob } from '../utils/download.js';
 
 function defaultDraft() {
   return {
@@ -206,12 +207,8 @@ export class BuilderView {
     this.container.querySelector('#bv-btn-export').addEventListener('click', () => {
       const xml = serializeToZWO(this._buildWorkoutObject());
       const blob = new Blob([xml], { type: 'application/xml' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${(this.draft.name || 'custom').replace(/[^a-z0-9-_]+/gi, '_')}.zwo`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 200);
+      const filename = `${(this.draft.name || 'custom').replace(/[^a-z0-9-_]+/gi, '_')}.zwo`;
+      await downloadBlob(blob, filename);
       this.app.toast('Exported workout to .zwo file!', 'success');
     });
 

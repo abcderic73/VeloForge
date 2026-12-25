@@ -91,14 +91,50 @@ function escHtml(s = '') {
 }
 
 /**
- * When VeloForge Desktop initiates Strava or Intervals.icu OAuth in the user's real browser,
- * the provider redirects back to https://veloforge.xyz/?state=vfdesk_<provider>_<port>_<nonce>&code=...
- * This relays the authorization code back to the local desktop listener on 127.0.0.1.
+ * When VeloForge Desktop (Electron) or VeloForge Mobile (Capacitor) initiates Strava
+ * or Intervals.icu OAuth in the user's real browser, the provider redirects back to
+ * https://veloforge.xyz/?state=vfdesk_... or ?state=vfmobile_...
+ * This relays the authorization code back to the local desktop listener or mobile deep link.
  */
 export async function handleDesktopOAuthRelay(app) {
-  if (window.veloforgeDesktop?.isDesktop) return false;
+  if (window.veloforgeDesktop?.isDesktop || window.veloforgeMobile?.isNative) return false;
   const params = new URLSearchParams(window.location.search);
   const state = params.get('state') || '';
+
+  // Native mobile (Capacitor) OAuth relay via veloforge://oauth-callback
+  const mobileMatch = state.match(/^vfmobile_(strava|intervals)_([a-f0-9]{16,128})$/i);
+  if (mobileMatch) {
+    const provider = mobileMatch[1].toLowerCase();
+    const providerLabel = provider === 'intervals' ? 'Intervals.icu' : 'Strava';
+    const nonce = mobileMatch[2];
+    const code = params.get('code') || '';
+    const error = params.get('error_description') || params.get('error') || '';
+
+    try {
+      const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+    } catch {}
+
+    const relayParams = new URLSearchParams({ provider, state: nonce });
+    if (code) relayParams.set('code', code);
+    if (error) relayParams.set('error', error);
+    const deepLink = `veloforge://oauth-callback?${relayParams.toString()}`;
+
+    window.location.href = deepLink;
+    app.openModal({
+      title: code && !error ? `✅ ${providerLabel} Connected` : `${providerLabel} Sign-In`,
+      bodyHtml: `
+        <p style="margin:0;font-size:14px;color:var(--text-1);line-height:1.55">
+          Returning to the <strong>VeloForge</strong> app…
+        </p>
+      `,
+      footerButtons: [
+        { label: 'Return to VeloForge App', className: 'btn btn-primary', onClick: () => { window.location.href = deepLink; } },
+      ],
+    });
+    return true;
+  }
+
   const match = state.match(/^vfdesk_(strava|intervals)_(\d{4,5})_([a-f0-9]{16,128})$/i);
   if (!match) return false;
 

@@ -1,0 +1,29 @@
+{
+  "name": "veloforge-mobile",
+  "private": true,
+  "version": "2.0.0",
+  "androidVersionCode": 2,
+  "description": "VeloForge Native Android & iOS Wrapper (Capacitor + Native BLE)",
+  "scripts": {
+    "prepare:web": "node scripts/prepare-web.mjs",
+    "configure:android": "node scripts/configure-android.mjs",
+    "sync:android": "npm run prepare:web && npx cap sync android && npm run configure:android"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^7.0.0",
+    "@capacitor-community/keep-awake": "^7.0.0",
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/browser": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.0.0",
+    "esbuild": "^0.25.0"
+  }
+}

@@ -8,6 +8,7 @@ on:
       - 'js/**'
       - 'tests/**'
       - 'desktop/*.js'
+      - 'mobile/scripts/*.mjs'
       - 'sw.js'
       - 'package.json'
       - '.github/workflows/test.yml'
@@ -29,7 +30,7 @@ jobs:
 
       - name: Syntax check all JS modules
         run: |
-          for f in sw.js desktop/main.js desktop/preload.js $(find js -name '*.js' | sort); do
+          for f in sw.js desktop/main.js desktop/preload.js mobile/scripts/prepare-web.mjs mobile/scripts/configure-android.mjs $(find js -name '*.js' | sort); do
             node --check "$f"
           done
 

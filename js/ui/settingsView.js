@@ -6,6 +6,7 @@ import { POWER_ZONES, HR_ZONES, DESKTOP_CONFIG } from '../config.js';
 import { db } from '../storage/db.js';
 import { getGitHubIssuesUrl } from '../integrations/feedback.js';
 import { getReleases, getLatestVersion } from '../changelog.js';
+import { downloadBlob } from '../utils/download.js';
 
 export class SettingsView {
   constructor(container, app) {
@@ -345,8 +346,20 @@ export class SettingsView {
         </div>
         ` : ''}
 
-        <!-- Standalone Mobile/Tablet App Status -->
-        ${!window.veloforgeDesktop?.isDesktop && this.app._pwaInfo?.isStandalonePwa ? `
+        <!-- Native Mobile App Status (Capacitor Android / iOS) -->
+        ${window.veloforgeMobile?.isNative ? `
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h3 class="card-title">📱 VeloForge Native App <span class="badge" style="margin-left:6px;background:rgba(34,197,94,0.16);color:#22c55e;font-family:var(--font-mono)">v${esc(window.veloforgeMobile.appVersion || getLatestVersion())}</span></h3>
+              <div class="card-sub">Running as a standalone native ${window.veloforgeMobile.platform === 'ios' ? 'iOS' : 'Android'} app with direct Bluetooth hardware access.</div>
+            </div>
+          </div>
+        </div>
+        ` : ''}
+
+        <!-- Standalone Mobile/Tablet App Status (TWA / Browser PWA) -->
+        ${!window.veloforgeDesktop?.isDesktop && !window.veloforgeMobile?.isNative && this.app._pwaInfo?.isStandalonePwa ? `
         <div class="card">
           <div class="card-header" style="flex-wrap:wrap">
             <div>
@@ -358,7 +371,7 @@ export class SettingsView {
         ` : ''}
 
         <!-- Desktop & Mobile App Install (web browsers only) -->
-        ${!window.veloforgeDesktop?.isDesktop && !this.app._pwaInfo?.isStandalonePwa ? `
+        ${!window.veloforgeDesktop?.isDesktop && !window.veloforgeMobile?.isNative && !this.app._pwaInfo?.isStandalonePwa ? `
         <div class="card">
           <div class="card-header" style="flex-wrap:wrap">
             <div>
@@ -479,7 +492,7 @@ export class SettingsView {
     if (stravaConnectBtn) {
       stravaConnectBtn.addEventListener('click', async () => {
         const origText = stravaConnectBtn.textContent;
-        if (window.veloforgeDesktop?.startExternalOAuth) {
+        if (window.veloforgeDesktop?.startExternalOAuth || window.veloforgeMobile?.startExternalOAuth) {
           stravaConnectBtn.disabled = true;
           stravaConnectBtn.textContent = 'Continue in your browser…';
         }
@@ -530,7 +543,7 @@ export class SettingsView {
     const intervalsConnectBtn = this.container.querySelector('#set-btn-intervals-connect');
     intervalsConnectBtn?.addEventListener('click', async () => {
       const origText = intervalsConnectBtn.textContent;
-      if (window.veloforgeDesktop?.startExternalOAuth) {
+      if (window.veloforgeDesktop?.startExternalOAuth || window.veloforgeMobile?.startExternalOAuth) {
         intervalsConnectBtn.disabled = true;
         intervalsConnectBtn.textContent = 'Continue in your browser…';
       }
@@ -613,12 +626,8 @@ export class SettingsView {
     this.container.querySelector('#set-btn-export').addEventListener('click', async () => {
       const backup = await db.exportBackup();
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `veloforge-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 200);
+      const filename = `veloforge-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      await downloadBlob(blob, filename);
       this.app.toast('Exported full JSON backup.', 'success');
     });
 

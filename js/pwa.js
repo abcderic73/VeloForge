@@ -7,7 +7,9 @@ import { DESKTOP_CONFIG } from './config.js';
 export function initPwa(app) {
   const ua = navigator.userAgent || '';
   const isDesktopApp = Boolean(window.veloforgeDesktop?.isDesktop);
+  const isNativeMobileApp = Boolean(window.veloforgeMobile?.isNative);
   const isStandalonePwa =
+    isNativeMobileApp ||
     window.matchMedia?.('(display-mode: standalone)')?.matches ||
     window.navigator.standalone === true;
   const isIos =
@@ -18,10 +20,10 @@ export function initPwa(app) {
   const isMacBrowser = /Macintosh|Mac OS X/i.test(ua) && !isIos && !isDesktopApp && !isStandalonePwa;
   const isWindowsBrowser = /Windows/i.test(ua) && !isMobileBrowser && !isDesktopApp && !isStandalonePwa;
 
-  app._pwaInfo = { isDesktopApp, isStandalonePwa, isIos, isAndroid, isMobileBrowser, isMacBrowser, isWindowsBrowser };
+  app._pwaInfo = { isDesktopApp, isNativeMobileApp, isStandalonePwa, isIos, isAndroid, isMobileBrowser, isMacBrowser, isWindowsBrowser };
 
-  // Register offline Service Worker (works on https:// GitHub Pages and http://localhost)
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  // Register offline Service Worker (skip inside native Capacitor bundle where assets are already local)
+  if (!isNativeMobileApp && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     let swReloading = false;
     let lastSwCheckAt = Date.now();

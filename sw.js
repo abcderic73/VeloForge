@@ -5,7 +5,7 @@
 // automatically installs updated assets in the background and swaps cleanly.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v47';
+const CACHE_NAME = 'veloforge-v48';
 
 const APP_ASSETS = [
   './',
@@ -20,9 +20,11 @@ const APP_ASSETS = [
   './js/changelog.js',
   './js/config.js',
   './js/desktopBridge.js',
+  './js/mobileBridge.js',
   './js/pwa.js',
   './js/ble/deviceManager.js',
   './js/ble/ftms.js',
+  './js/ble/nativeBleBridge.js',
   './js/ble/reconnect.js',
   './js/ble/riser.js',
   './js/ble/sensors.js',
@@ -51,6 +53,7 @@ const APP_ASSETS = [
   './js/ui/settingsView.js',
   './js/ui/workoutsView.js',
   './js/utils/audio.js',
+  './js/utils/download.js',
   './js/utils/metrics.js',
   './js/utils/wakelock.js',
   './js/workouts/engine.js',

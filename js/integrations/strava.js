@@ -84,9 +84,10 @@ export class StravaClient {
     if (!this.isConfigured) {
       throw new Error('Strava API is not configured.');
     }
-    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    const redirectUri = window.veloforgeMobile?.oauthRedirectUri || `${window.location.origin}${window.location.pathname}`;
+    const externalOAuth = window.veloforgeDesktop?.startExternalOAuth || window.veloforgeMobile?.startExternalOAuth;
 
-    if (window.veloforgeDesktop?.startExternalOAuth) {
+    if (externalOAuth) {
       const params = new URLSearchParams({
         client_id: String(STRAVA_CONFIG.clientId),
         response_type: 'code',
@@ -96,7 +97,7 @@ export class StravaClient {
         state: '__VF_STATE__',
       });
       const authorizeUrlTemplate = `https://www.strava.com/oauth/authorize?${params.toString()}`;
-      const res = await window.veloforgeDesktop.startExternalOAuth({
+      const res = await externalOAuth({
         provider: 'strava',
         authorizeUrlTemplate,
       });

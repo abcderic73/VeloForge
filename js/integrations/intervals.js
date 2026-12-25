@@ -87,7 +87,7 @@ async function generatePkcePair() {
 }
 
 function getRedirectUri() {
-  return `${window.location.origin}${window.location.pathname}`;
+  return window.veloforgeMobile?.oauthRedirectUri || `${window.location.origin}${window.location.pathname}`;
 }
 
 export class IntervalsClient {
@@ -217,7 +217,8 @@ export class IntervalsClient {
     const redirectUri = getRedirectUri();
     const { verifier, challenge } = await generatePkcePair();
 
-    if (window.veloforgeDesktop?.startExternalOAuth) {
+    const externalOAuth = window.veloforgeDesktop?.startExternalOAuth || window.veloforgeMobile?.startExternalOAuth;
+    if (externalOAuth) {
       const params = new URLSearchParams({
         client_id: String(INTERVALS_CONFIG.clientId),
         redirect_uri: redirectUri,
@@ -228,7 +229,7 @@ export class IntervalsClient {
         code_challenge_method: 'S256',
       });
       const authorizeUrlTemplate = `${apiUrl('/oauth/authorize')}?${params.toString()}`;
-      const res = await window.veloforgeDesktop.startExternalOAuth({
+      const res = await externalOAuth({
         provider: 'intervals',
         authorizeUrlTemplate,
       });

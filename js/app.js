@@ -34,6 +34,7 @@ import {
   hasUnreadChangelog,
 } from './changelog.js';
 import { handleDesktopOAuthRelay, initDesktopBridge, checkDesktopUpdate } from './desktopBridge.js';
+import { initMobileBridge } from './mobileBridge.js';
 import { initPwa, triggerPwaInstall, openAndroidBetaModal } from './pwa.js';
 import {
   openEditNameModal,
@@ -216,6 +217,7 @@ class VeloForgeApp {
     this.devices.targetPower = Math.round((this.settings.ftp || 250) * 0.6);
 
     this._initDesktopBridge();
+    this._initMobileBridge();
     this._bindGlobalUI();
     this._initPwa();
     this.views.ride.mount();
@@ -302,10 +304,12 @@ class VeloForgeApp {
   }
 
   _hideBootSplash() {
+    window.veloforgeMobile?.hideSplash?.();
     const splash = document.getElementById('app-splash');
     if (!splash) return;
 
     const isStandalone =
+      Boolean(window.veloforgeMobile?.isNative) ||
       Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
       window.navigator.standalone === true;
     if (!isStandalone) {
@@ -347,6 +351,8 @@ class VeloForgeApp {
   }
 
   _initStandaloneBackNav() {
+    // Native Capacitor handles the Android hardware Back button directly in mobileBridge.js
+    if (window.veloforgeMobile?.isNative) return;
     if (!this._pwaInfo?.isStandalonePwa || this._backNavWired) return;
     this._backNavWired = true;
     try {
@@ -577,6 +583,10 @@ class VeloForgeApp {
 
   _initDesktopBridge() {
     initDesktopBridge(this);
+  }
+
+  _initMobileBridge() {
+    initMobileBridge(this);
   }
 
   _initPwa() {
@@ -2101,6 +2111,7 @@ class VeloForgeApp {
     try { localStorage.setItem('veloforge_theme', mode); } catch {}
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', mode === 'light' ? '#f8fafc' : '#0b0f17');
+    window.veloforgeMobile?.syncStatusBarTheme?.(mode);
     const btn = document.getElementById('btn-theme-toggle');
     if (btn) btn.textContent = mode === 'light' ? '🌙 Dark' : '☀️ Light';
   }

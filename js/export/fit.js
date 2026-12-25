@@ -5,6 +5,8 @@
 // Compatible with Strava, Garmin Connect, Intervals.icu, TrainingPeaks.
 // ============================================================================
 
+import { downloadBlob } from '../utils/download.js';
+
 const FIT_EPOCH_MS = Date.UTC(1989, 11, 31, 0, 0, 0);
 
 // FIT Base Types
@@ -397,14 +399,5 @@ export function downloadFit(ride, options = {}) {
   const blob = new Blob([bytes], { type: 'application/octet-stream' });
   const safeName = (ride.title || 'veloforge-ride').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 48);
   const dateStr = new Date(ride.startedAt).toISOString().slice(0, 10);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${dateStr}_${safeName}.fit`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => {
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, 200);
+  downloadBlob(blob, `${dateStr}_${safeName}.fit`);
 }

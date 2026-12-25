@@ -6,6 +6,7 @@ import { expandWorkoutBlocks, parseWorkoutFile, serializeToZWO } from '../workou
 import { summarizeWorkoutSegments, formatDurationLong } from '../utils/metrics.js';
 import { drawWorkoutThumb } from '../charts/canvasCharts.js';
 import { formatLocalDateYmd } from '../integrations/intervals.js';
+import { downloadBlob } from '../utils/download.js';
 
 const DURATION_BUCKETS = [
   { id: 'all',  label: 'All Lengths', match: () => true },
@@ -476,12 +477,8 @@ export class WorkoutsView {
         } else if (action === 'export') {
           const xml = serializeToZWO(workout);
           const blob = new Blob([xml], { type: 'application/xml' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${workout.name.replace(/[^a-z0-9-_]+/gi, '_')}.zwo`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 200);
+          const filename = `${workout.name.replace(/[^a-z0-9-_]+/gi, '_')}.zwo`;
+          await downloadBlob(blob, filename);
           this.app.toast(`Exported ${workout.name}.zwo`, 'success');
         } else if (action === 'delete') {
           await this.app.deleteCustomWorkout(workout.id);

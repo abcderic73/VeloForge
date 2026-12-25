@@ -146,13 +146,13 @@
       </div>
       <div class="brand-text">
         <div class="brand-name">VeloForge</div>
-        <div class="brand-sub">Desktop Sign-In</div>
+        <div class="brand-sub" id="brand-sub">App Sign-In</div>
       </div>
     </div>
 
     <h1 id="heading">Sign in with Google</h1>
     <p id="subtext">
-      Complete Google sign-in securely in your browser. Once finished, you’ll be returned automatically to VeloForge Desktop.
+      Complete Google sign-in securely in your browser. Once finished, you’ll be returned automatically to VeloForge.
     </p>
 
     <button type="button" class="btn btn-google" id="btn-google">
@@ -169,8 +169,8 @@
 
     <div class="status" id="status" role="status" aria-live="polite"></div>
 
-    <div class="note">
-      This sign-in connects only to the local VeloForge Desktop app running on this computer (<code>127.0.0.1</code>).
+    <div class="note" id="note-text">
+      This sign-in returns securely to your VeloForge app on this device.
     </div>
   </main>
 
@@ -180,9 +180,25 @@
     const FB_VER = '10.14.1';
     const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VER}`;
 
+    const MOBILE_PENDING_KEY = 'veloforge_mobile_google_state';
     const params = new URLSearchParams(window.location.search);
-    const port = Number(params.get('port'));
-    const state = String(params.get('state') || '');
+    let mode = String(params.get('mode') || 'desktop').toLowerCase();
+    let port = Number(params.get('port'));
+    let state = String(params.get('state') || '');
+
+    // Restore mobile state if returning from a redirect-based Google sign-in
+    if (!state) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(MOBILE_PENDING_KEY) || 'null');
+        if (saved?.state && Date.now() - Number(saved.at || 0) < 10 * 60 * 1000) {
+          mode = 'mobile';
+          state = String(saved.state);
+        }
+      } catch {}
+    }
+
+    const isMobileMode = mode === 'mobile';
+    const appLabel = isMobileMode ? 'VeloForge' : 'VeloForge Desktop';
 
     const btnGoogle = document.getElementById('btn-google');
     const btnGoogleLabel = document.getElementById('btn-google-label');
@@ -190,25 +206,45 @@
     const statusEl = document.getElementById('status');
     const headingEl = document.getElementById('heading');
     const subtextEl = document.getElementById('subtext');
+    const brandSubEl = document.getElementById('brand-sub');
+    const noteEl = document.getElementById('note-text');
+
+    if (brandSubEl) brandSubEl.textContent = isMobileMode ? 'Mobile Sign-In' : 'Desktop Sign-In';
+    if (noteEl) {
+      noteEl.innerHTML = isMobileMode
+        ? 'This sign-in returns directly to the <strong>VeloForge</strong> app installed on this device.'
+        : 'This sign-in connects only to the local VeloForge Desktop app running on this computer (<code>127.0.0.1</code>).';
+    }
 
     function setStatus(type, msg) {
       statusEl.className = `status show ${type}`;
       statusEl.textContent = msg;
     }
 
-    const validParams =
-      Number.isInteger(port) &&
-      port >= 1024 &&
-      port <= 65535 &&
-      /^[a-f0-9]{16,128}$/i.test(state);
+    const validState = /^[a-f0-9]{16,128}$/i.test(state);
+    const validParams = isMobileMode
+      ? validState
+      : Number.isInteger(port) && port >= 1024 && port <= 65535 && validState;
 
     if (!validParams) {
       btnGoogle.disabled = true;
       btnCancel.style.display = 'none';
-      setStatus('error', 'Missing or invalid desktop sign-in parameters. Please start Google Sign-In from VeloForge Desktop.');
+      setStatus('error', `Missing or invalid sign-in parameters. Please start Google Sign-In from ${appLabel}.`);
     }
 
-    const callbackUrl = validParams ? `http://127.0.0.1:${port}/callback` : '';
+    const callbackUrl = !isMobileMode && validParams ? `http://127.0.0.1:${port}/callback` : '';
+
+    function returnToMobileApp(payload) {
+      try { sessionStorage.removeItem(MOBILE_PENDING_KEY); } catch {}
+      const frag = new URLSearchParams();
+      frag.set('provider', 'google');
+      for (const [k, v] of Object.entries(payload)) {
+        if (v != null && v !== '') frag.set(k, String(v));
+      }
+      const deepLink = `veloforge://oauth-callback#${frag.toString()}`;
+      window.location.href = deepLink;
+      return deepLink;
+    }
 
     function submitFallbackForm(fields) {
       const form = document.createElement('form');
@@ -245,6 +281,43 @@
       }
     }
 
+    async function finishSignInResult(authMod, result) {
+      const cred = authMod.GoogleAuthProvider.credentialFromResult(result);
+      const idToken = cred?.idToken || result?._tokenResponse?.oauthIdToken || '';
+      const accessToken = cred?.accessToken || result?._tokenResponse?.oauthAccessToken || '';
+
+      if (!idToken && !accessToken) {
+        throw new Error('Google did not return an OAuth token. Please try again.');
+      }
+
+      if (isMobileMode) {
+        headingEl.textContent = 'You’re signed in!';
+        subtextEl.textContent = `Signed in as ${result.user?.email || result.user?.displayName || 'Google account'}. Returning to VeloForge…`;
+        btnGoogle.style.display = 'none';
+        btnCancel.style.display = 'none';
+        const deepLink = returnToMobileApp({ state, idToken, accessToken });
+        statusEl.className = 'status show success';
+        statusEl.innerHTML = `✅ Signed in! <a href="${deepLink}" style="color:#fff;font-weight:700;text-decoration:underline">Tap here if VeloForge didn't reopen automatically</a>`;
+        return;
+      }
+
+      setStatus('info', 'Sending sign-in back to VeloForge Desktop…');
+      const deliveredViaFetch = await sendToDesktop({
+        state,
+        idToken,
+        accessToken,
+      });
+
+      if (deliveredViaFetch) {
+        headingEl.textContent = 'You’re signed in!';
+        subtextEl.textContent = `Signed in as ${result.user?.email || result.user?.displayName || 'Google account'}. Returning to VeloForge Desktop…`;
+        btnGoogle.style.display = 'none';
+        btnCancel.style.display = 'none';
+        setStatus('success', '✅ Connected to VeloForge Desktop! You can close this tab.');
+        setTimeout(() => window.close(), 1200);
+      }
+    }
+
     let fbReady = null;
     async function loadFirebase() {
       if (fbReady) return fbReady;
@@ -258,15 +331,23 @@
           : appMod.initializeApp(FIREBASE_CONFIG);
         const auth = authMod.getAuth(app);
         // Keep browser's own VeloForge session completely untouched
-        await authMod.setPersistence(auth, authMod.inMemoryPersistence);
+        await authMod.setPersistence(auth, isMobileMode ? authMod.browserSessionPersistence : authMod.inMemoryPersistence);
         return { auth, authMod };
       })();
       return fbReady;
     }
 
-    // Preload Firebase SDK immediately so clicking the button opens the popup with zero delay
+    // Preload Firebase SDK immediately (and complete mobile redirect sign-in if returning)
     if (validParams) {
-      loadFirebase().catch(() => {});
+      loadFirebase()
+        .then(async ({ auth, authMod }) => {
+          if (!isMobileMode) return;
+          const redirectRes = await authMod.getRedirectResult(auth);
+          if (redirectRes?.user) {
+            await finishSignInResult(authMod, redirectRes);
+          }
+        })
+        .catch(() => {});
     }
 
     btnGoogle.addEventListener('click', async () => {
@@ -274,36 +355,25 @@
       btnGoogle.disabled = true;
       btnCancel.disabled = true;
       btnGoogleLabel.textContent = 'Signing in with Google…';
-      setStatus('info', 'Select your Google account in the popup window…');
+      setStatus('info', 'Select your Google account…');
 
       try {
         const { auth, authMod } = await loadFirebase();
         const provider = new authMod.GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
 
-        const result = await authMod.signInWithPopup(auth, provider);
-        const cred = authMod.GoogleAuthProvider.credentialFromResult(result);
-        const idToken = cred?.idToken || result?._tokenResponse?.oauthIdToken || '';
-        const accessToken = cred?.accessToken || result?._tokenResponse?.oauthAccessToken || '';
-
-        if (!idToken && !accessToken) {
-          throw new Error('Google did not return an OAuth token. Please try again.');
-        }
-
-        setStatus('info', 'Sending sign-in back to VeloForge Desktop…');
-        const deliveredViaFetch = await sendToDesktop({
-          state,
-          idToken,
-          accessToken,
-        });
-
-        if (deliveredViaFetch) {
-          headingEl.textContent = 'You’re signed in!';
-          subtextEl.textContent = `Signed in as ${result.user?.email || result.user?.displayName || 'Google account'}. Returning to VeloForge Desktop…`;
-          btnGoogle.style.display = 'none';
-          btnCancel.style.display = 'none';
-          setStatus('success', '✅ Connected to VeloForge Desktop! You can close this tab.');
-          setTimeout(() => window.close(), 1200);
+        try {
+          const result = await authMod.signInWithPopup(auth, provider);
+          await finishSignInResult(authMod, result);
+        } catch (popupErr) {
+          if (isMobileMode && popupErr?.code === 'auth/popup-blocked') {
+            try {
+              sessionStorage.setItem(MOBILE_PENDING_KEY, JSON.stringify({ state, at: Date.now() }));
+            } catch {}
+            await authMod.signInWithRedirect(auth, provider);
+            return;
+          }
+          throw popupErr;
         }
       } catch (err) {
         btnGoogle.disabled = false;
@@ -325,6 +395,11 @@
       if (!validParams) return;
       btnGoogle.disabled = true;
       btnCancel.disabled = true;
+      if (isMobileMode) {
+        returnToMobileApp({ state, error: 'access_denied' });
+        setStatus('info', 'Sign-in cancelled. Returning to VeloForge…');
+        return;
+      }
       await sendToDesktop({ state, error: 'Google sign-in was cancelled.' });
       setStatus('info', 'Sign-in cancelled. You can close this tab and return to VeloForge Desktop.');
       setTimeout(() => window.close(), 800);
