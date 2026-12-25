@@ -1,7 +1,7 @@
 // Bundled into mobile/www/capacitor-bridge.js by scripts/prepare-web.mjs
 // Exposes official Capacitor 7 plugin wrappers to VeloForge's zero-build ES modules.
 
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -10,7 +10,9 @@ import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { BleClient } from '@capacitor-community/bluetooth-le';
 import { KeepAwake } from '@capacitor-community/keep-awake';
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+
+// Register native @capacitor-firebase/authentication plugin directly (avoids bundling its unused web.js firebase/auth peer dep)
+const FirebaseAuthentication = registerPlugin('FirebaseAuthentication');
 
 window.VeloForgeCap = {
   Capacitor,
