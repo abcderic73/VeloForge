@@ -70,14 +70,25 @@ if (manifest.includes('android:launchMode="singleTask"')) {
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 console.log('[configure-android] Patched AndroidManifest.xml (BLE permissions + veloforge:// deep link).');
 
-// 2. Patch variables.gradle (minSdkVersion >= 24 for Google Play Automatic Protection)
+// 2. Patch variables.gradle (minSdkVersion=24, compileSdkVersion=36, targetSdkVersion=36 for Google Play 2026+)
 const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 if (fs.existsSync(variablesGradlePath)) {
   let varsGradle = fs.readFileSync(variablesGradlePath, 'utf8');
-  if (/minSdkVersion\s*=\s*\d+/.test(varsGradle)) {
-    varsGradle = varsGradle.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24');
-    fs.writeFileSync(variablesGradlePath, varsGradle, 'utf8');
-    console.log('[configure-android] Patched variables.gradle (minSdkVersion=24).');
+  varsGradle = varsGradle
+    .replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24')
+    .replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 36')
+    .replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 36');
+  fs.writeFileSync(variablesGradlePath, varsGradle, 'utf8');
+  console.log('[configure-android] Patched variables.gradle (minSdk=24, compileSdk=36, targetSdk=36).');
+}
+
+// Suppress AGP warning when compiling against Android 16 (API 36)
+const gradlePropsPath = path.join(androidDir, 'gradle.properties');
+if (fs.existsSync(gradlePropsPath)) {
+  let props = fs.readFileSync(gradlePropsPath, 'utf8');
+  if (!props.includes('android.suppressUnsupportedCompileSdk')) {
+    props += '\nandroid.suppressUnsupportedCompileSdk=36\n';
+    fs.writeFileSync(gradlePropsPath, props, 'utf8');
   }
 }
 

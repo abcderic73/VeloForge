@@ -6,7 +6,7 @@ on:
       version_code:
         description: 'Android versionCode (integer, must increase for each Play Store upload)'
         required: false
-        default: '2'
+        default: '3'
       version_name:
         description: 'Android versionName (e.g. 2.0.0)'
         required: false
@@ -72,7 +72,7 @@ jobs:
       - name: Sync Capacitor plugins & configure BLE / deep-link / signing
         working-directory: mobile
         env:
-          ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || '2' }}
+          ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || '3' }}
           ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '2.0.0' }}
         run: |
           npx cap sync android
