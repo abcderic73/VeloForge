@@ -103,7 +103,7 @@ export function estimateSpeedKmh(watts, riderWeightKg = 75, gradePct = 0) {
  *   keeps rolling/accelerating via gravity on downhills (steeper than rolling resistance).
  * - If parked at 0 m/s with <=2W: stays parked at 0 until the rider starts pedaling.
  */
-export function stepCyclingSpeedMps(currentSpeedMps, watts, riderWeightKg = 75, gradePct = 0, dtSec = 1.0) {
+export function stepCyclingSpeedMps(currentSpeedMps, watts, riderWeightKg = 75, gradePct = 0, dtSec = 1.0, physics = null) {
   let v = Math.max(0, currentSpeedMps || 0);
   const p = watts > 2 ? watts : 0;
 
@@ -112,11 +112,13 @@ export function stepCyclingSpeedMps(currentSpeedMps, watts, riderWeightKg = 75, 
     return 0;
   }
 
-  const bikeKg = 8.5;
+  const bikeKg = Number.isFinite(physics?.bikeKg) ? physics.bikeKg : 8.5;
   const mass = riderWeightKg + bikeKg;
   const g = 9.80665;
-  const crr = 0.004;
-  const rho = 1.225;
+  const crr = Number.isFinite(physics?.crr) ? physics.crr : 0.004;
+  const rho = Number.isFinite(physics?.rho) ? physics.rho : 1.225;
+  const baseCda = Number.isFinite(physics?.cda) ? physics.cda : 0.32;
+  const normalLoadFactor = Number.isFinite(physics?.normalLoadFactor) ? Math.max(1, physics.normalLoadFactor) : 1.0;
   const theta = Math.atan(gradePct / 100);
   const sinT = Math.sin(theta);
   const cosT = Math.cos(theta);
@@ -128,9 +130,9 @@ export function stepCyclingSpeedMps(currentSpeedMps, watts, riderWeightKg = 75, 
 
   for (let i = 0; i < steps; i++) {
     // Aero tuck on fast descents when coasting (like Zwift supertuck)
-    const cda = p === 0 && gradePct <= -3.0 && v >= 13.3 ? 0.25 : 0.32;
+    const cda = p === 0 && gradePct <= -3.0 && v >= 13.3 ? Math.min(baseCda, 0.25) : baseCda;
     const fGravity = mass * g * sinT; // negative on downhill (assists motion)
-    const fRoll = v > 0.01 ? mass * g * crr * cosT : 0;
+    const fRoll = v > 0.01 ? mass * g * crr * cosT * normalLoadFactor : 0;
     const fAero = 0.5 * rho * cda * v * v;
     const fDrive = effPower > 0 ? effPower / Math.max(v, 1.8) : 0;
 

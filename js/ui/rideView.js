@@ -23,6 +23,13 @@ import {
   getGradeColor,
 } from '../charts/canvasCharts.js';
 import { GEARBOX_PRESETS } from '../routes/gearbox.js';
+import {
+  TRACK_EVENTS,
+  TRACK_AERO_PRESETS,
+  drawVelodromeTrackLive,
+  drawVelodromeSplitsChart,
+  formatTrackPaceProjection,
+} from '../routes/velodrome.js';
 
 export class RideView {
   constructor(container, app) {
@@ -123,34 +130,34 @@ export class RideView {
         <!-- GPX Route Simulation HUD -->
         <div class="route-hud hidden" id="rv-route-hud">
           <div class="grade-badge-big" id="rv-grade-box">
-            <div class="grade-badge-lbl">Road Grade</div>
+            <div class="grade-badge-lbl" id="rv-grade-lbl">Road Grade</div>
             <div class="grade-badge-val" id="rv-route-grade">0.0%</div>
           </div>
 
           <div class="route-hud-stats">
             <div>
-              <div class="route-hud-stat-label">Remaining</div>
+              <div class="route-hud-stat-label" id="rv-route-lbl-1">Remaining</div>
               <div class="route-hud-stat-val" id="rv-route-rem">0.00 km</div>
             </div>
             <div>
-              <div class="route-hud-stat-label">Elevation</div>
+              <div class="route-hud-stat-label" id="rv-route-lbl-2">Elevation</div>
               <div class="route-hud-stat-val" id="rv-route-ele">0 m</div>
             </div>
             <div>
-              <div class="route-hud-stat-label">Climbed</div>
+              <div class="route-hud-stat-label" id="rv-route-lbl-3">Climbed</div>
               <div class="route-hud-stat-val" id="rv-route-gain">+0 m</div>
             </div>
             <div>
-              <div class="route-hud-stat-label">Next 200m</div>
+              <div class="route-hud-stat-label" id="rv-route-lbl-4">Next 200m</div>
               <div class="route-hud-stat-val" id="rv-route-ahead">0.0%</div>
             </div>
             <div>
-              <div class="route-hud-stat-label">Progress</div>
+              <div class="route-hud-stat-label" id="rv-route-lbl-5">Progress</div>
               <div class="route-hud-stat-val" id="rv-route-pct">0%</div>
             </div>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+          <div id="rv-road-controls" style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
             <label style="display:flex;align-items:center;gap:8px;font-size:12px">
               <span style="color:var(--text-2);font-weight:700">Difficulty</span>
               <input type="range" id="rv-route-diff" min="0" max="100" step="5" value="50" style="width:90px;accent-color:var(--accent)" />
@@ -160,6 +167,15 @@ export class RideView {
               <input type="checkbox" id="rv-route-loop" />
               Loop route at finish
             </label>
+          </div>
+
+          <div id="rv-velo-controls" class="velo-hud-controls hidden">
+            <select class="select" id="rv-velo-event" title="Track Event Mode" style="padding:5px 8px;font-size:11.5px;min-width:170px">
+              ${Object.values(TRACK_EVENTS).map((ev) => `<option value="${ev.id}">${ev.name}</option>`).join('')}
+            </select>
+            <select class="select" id="rv-velo-aero" title="Rider Aero Position" style="padding:5px 8px;font-size:11.5px;min-width:170px">
+              ${Object.values(TRACK_AERO_PRESETS).map((a) => `<option value="${a.id}">${a.name}</option>`).join('')}
+            </select>
           </div>
         </div>
 
@@ -336,11 +352,15 @@ export class RideView {
           <div class="chart-card">
             <div class="card-header" style="margin-bottom:8px">
               <h3 class="card-title" id="rv-route-chart-title">Elevation Profile</h3>
-              <div class="chart-legend">
+              <div class="chart-legend" id="rv-route-chart-legend">
                 <span class="legend-item"><span class="legend-swatch" style="background:#38bdf8"></span>Descent</span>
                 <span class="legend-item"><span class="legend-swatch" style="background:#22c55e"></span>Flat</span>
                 <span class="legend-item"><span class="legend-swatch" style="background:#eab308"></span>Climb</span>
                 <span class="legend-item"><span class="legend-swatch" style="background:#ef4444"></span>Steep 10%+</span>
+              </div>
+              <div class="chart-legend hidden" id="rv-velo-chart-legend">
+                <span class="legend-item"><span class="legend-swatch" style="background:#38bdf8"></span>Straight / Best</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#f59e0b"></span>42° Banking</span>
               </div>
             </div>
             <div class="chart-wrap">
@@ -350,8 +370,8 @@ export class RideView {
 
           <div class="chart-card">
             <div class="card-header" style="margin-bottom:8px">
-              <h3 class="card-title">Course Map</h3>
-              <span class="card-sub">Offline GPS</span>
+              <h3 class="card-title" id="rv-route-map-title">Course Map</h3>
+              <span class="card-sub" id="rv-route-map-sub">Offline GPS</span>
             </div>
             <div class="chart-wrap">
               <canvas id="rv-route-map-canvas"></canvas>
@@ -406,12 +426,22 @@ export class RideView {
       btnNext: q('rv-btn-next'),
       routeHud: q('rv-route-hud'),
       gradeBox: q('rv-grade-box'),
+      gradeLbl: q('rv-grade-lbl'),
       routeGrade: q('rv-route-grade'),
+      routeLbl1: q('rv-route-lbl-1'),
+      routeLbl2: q('rv-route-lbl-2'),
+      routeLbl3: q('rv-route-lbl-3'),
+      routeLbl4: q('rv-route-lbl-4'),
+      routeLbl5: q('rv-route-lbl-5'),
       routeRem: q('rv-route-rem'),
       routeEle: q('rv-route-ele'),
       routeGain: q('rv-route-gain'),
       routeAhead: q('rv-route-ahead'),
       routePct: q('rv-route-pct'),
+      roadControls: q('rv-road-controls'),
+      veloControls: q('rv-velo-controls'),
+      veloEvent: q('rv-velo-event'),
+      veloAero: q('rv-velo-aero'),
       routeDiff: q('rv-route-diff'),
       routeDiffVal: q('rv-route-diff-val'),
       routeLoop: q('rv-route-loop'),
@@ -426,6 +456,10 @@ export class RideView {
       gearPresetSelect: q('rv-gear-preset-select'),
       routeCharts: q('rv-route-charts'),
       routeChartTitle: q('rv-route-chart-title'),
+      routeChartLegend: q('rv-route-chart-legend'),
+      veloChartLegend: q('rv-velo-chart-legend'),
+      routeMapTitle: q('rv-route-map-title'),
+      routeMapSub: q('rv-route-map-sub'),
       routeEleCanvas: q('rv-route-ele-canvas'),
       routeMapCanvas: q('rv-route-map-canvas'),
       cardPower: q('rv-card-power'),
@@ -519,6 +553,12 @@ export class RideView {
     e.routeLoop.addEventListener('change', () => {
       this.app.routeEngine.loopRoute = e.routeLoop.checked;
     });
+    e.veloEvent.addEventListener('change', () => {
+      this.app.setTrackEvent(e.veloEvent.value);
+    });
+    e.veloAero.addEventListener('change', () => {
+      this.app.setTrackAero(e.veloAero.value);
+    });
 
     e.modeSwitch.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -570,8 +610,15 @@ export class RideView {
     // Header & transport buttons
     if (hasRoute && rState) {
       e.title.textContent = rState.route.name;
-      e.modeBadge.textContent = isPassive ? 'ROUTE (READ-ONLY)' : 'GPX ROUTE SIM';
-      e.metaSub.textContent = `${formatDistance(rState.route.totalDistanceM, units)} ${distUnit(units)} • +${units === 'imperial' ? Math.round(rState.route.elevationGainM * 3.28084) + ' ft' : rState.route.elevationGainM + ' m'} climbing`;
+      if (rState.velodrome) {
+        const v = rState.velodrome;
+        const altStr = formatElevation(rState.route.velodrome.elevationM, units);
+        e.modeBadge.textContent = isPassive ? 'VELODROME (READ-ONLY)' : 'VELODROME SIM';
+        e.metaSub.textContent = `${v.lapLengthM} m Indoor Wood • ${altStr} alt • ${rState.route.velodrome.maxBankDeg}° bank • ${v.eventShortName}`;
+      } else {
+        e.modeBadge.textContent = isPassive ? 'ROUTE (READ-ONLY)' : 'GPX ROUTE SIM';
+        e.metaSub.textContent = `${formatDistance(rState.route.totalDistanceM, units)} ${distUnit(units)} • +${units === 'imperial' ? Math.round(rState.route.elevationGainM * 3.28084) + ' ft' : rState.route.elevationGainM + ' m'} climbing`;
+      }
       e.btnClearMode.classList.toggle('hidden', ride.active);
     } else if (hasWorkout) {
       e.title.textContent = workoutEngine.workout.name;
@@ -667,26 +714,72 @@ export class RideView {
       e.gearboxPanel.classList.remove('hidden');
       e.routeCharts.classList.remove('hidden');
 
-      const gColor = getGradeColor(rState.roadGradePct);
-      const sign = rState.roadGradePct > 0 ? '+' : '';
-      e.gradeBox.style.borderColor = gColor;
-      e.routeGrade.style.color = gColor;
-      e.routeGrade.textContent = `${sign}${rState.roadGradePct.toFixed(1)}%`;
+      const v = rState.velodrome;
+      e.routeHud.classList.toggle('velodrome-hud', Boolean(v));
+      e.routeCharts.classList.toggle('velodrome-mode', Boolean(v));
+      e.roadControls.classList.toggle('hidden', Boolean(v));
+      e.veloControls.classList.toggle('hidden', !v);
+      e.routeChartLegend.classList.toggle('hidden', Boolean(v));
+      e.veloChartLegend.classList.toggle('hidden', !v);
 
-      e.routeRem.textContent = `${formatDistance(rState.remainingM, units)} ${distUnit(units)}`;
-      e.routeEle.textContent = units === 'imperial'
-        ? `${Math.round(rState.elevationM * 3.28084)} ft`
-        : `${Math.round(rState.elevationM)} m`;
-      e.routeGain.textContent = units === 'imperial'
-        ? `+${Math.round(rState.elevationGainM * 3.28084)} ft`
-        : `+${rState.elevationGainM} m`;
-      const aheadSign = rState.upcomingGradePct > 0 ? '+' : '';
-      e.routeAhead.textContent = `${aheadSign}${rState.upcomingGradePct.toFixed(1)}%`;
-      e.routeAhead.style.color = getGradeColor(rState.upcomingGradePct);
-      e.routePct.textContent = `${Math.round(rState.progressPct)}%`;
-      e.routeDiff.value = rState.trainerDifficultyPct;
-      e.routeDiffVal.textContent = `${rState.trainerDifficultyPct}%`;
-      e.routeLoop.checked = routeEngine.loopRoute;
+      if (v) {
+        const bankColor = v.bellLap ? '#facc15' : v.bankAngleDeg > 22 ? '#f59e0b' : '#38bdf8';
+        e.gradeLbl.textContent = v.bellLap ? '🔔 Bell Lap' : 'Banking';
+        e.gradeBox.style.borderColor = bankColor;
+        e.routeGrade.style.color = bankColor;
+        e.routeGrade.textContent = `${v.bankAngleDeg.toFixed(0)}°`;
+
+        e.routeLbl1.textContent = 'Lap';
+        e.routeRem.textContent = v.targetLaps
+          ? `${v.lapNumber} / ${v.targetLaps}`
+          : `Lap ${v.lapNumber}`;
+
+        e.routeLbl2.textContent = 'Last Lap';
+        e.routeEle.textContent = v.lastLap ? `${v.lastLap.timeSec.toFixed(1)} s` : `${v.lapElapsedSec.toFixed(1)} s`;
+
+        e.routeLbl3.textContent = 'Best Lap';
+        e.routeGain.textContent = v.bestLap ? `${v.bestLap.timeSec.toFixed(1)} s` : '—';
+
+        e.routeLbl4.textContent = 'Pace Est';
+        e.routeAhead.textContent = formatTrackPaceProjection(v, rState.speedKmh, units);
+        e.routeAhead.style.color = '#38bdf8';
+
+        e.routeLbl5.textContent = 'Air / Alt';
+        const altShort = units === 'imperial'
+          ? `${Math.round(rState.route.velodrome.elevationM * 3.28084)} ft`
+          : `${rState.route.velodrome.elevationM} m`;
+        e.routePct.textContent = `${altShort} • ρ ${v.rho.toFixed(2)}`;
+
+        e.veloEvent.value = v.eventId;
+        e.veloAero.value = v.aeroId;
+      } else {
+        const gColor = getGradeColor(rState.roadGradePct);
+        const sign = rState.roadGradePct > 0 ? '+' : '';
+        e.gradeLbl.textContent = 'Road Grade';
+        e.gradeBox.style.borderColor = gColor;
+        e.routeGrade.style.color = gColor;
+        e.routeGrade.textContent = `${sign}${rState.roadGradePct.toFixed(1)}%`;
+
+        e.routeLbl1.textContent = 'Remaining';
+        e.routeRem.textContent = `${formatDistance(rState.remainingM, units)} ${distUnit(units)}`;
+        e.routeLbl2.textContent = 'Elevation';
+        e.routeEle.textContent = units === 'imperial'
+          ? `${Math.round(rState.elevationM * 3.28084)} ft`
+          : `${Math.round(rState.elevationM)} m`;
+        e.routeLbl3.textContent = 'Climbed';
+        e.routeGain.textContent = units === 'imperial'
+          ? `+${Math.round(rState.elevationGainM * 3.28084)} ft`
+          : `+${rState.elevationGainM} m`;
+        e.routeLbl4.textContent = 'Next 200m';
+        const aheadSign = rState.upcomingGradePct > 0 ? '+' : '';
+        e.routeAhead.textContent = `${aheadSign}${rState.upcomingGradePct.toFixed(1)}%`;
+        e.routeAhead.style.color = getGradeColor(rState.upcomingGradePct);
+        e.routeLbl5.textContent = 'Progress';
+        e.routePct.textContent = `${Math.round(rState.progressPct)}%`;
+        e.routeDiff.value = rState.trainerDifficultyPct;
+        e.routeDiffVal.textContent = `${rState.trainerDifficultyPct}%`;
+        e.routeLoop.checked = routeEngine.loopRoute;
+      }
 
       // Gearbox readout
       const g = rState.gear;
@@ -724,10 +817,33 @@ export class RideView {
         }
       }
 
-      e.routeChartTitle.textContent = `Elevation Profile — ${rState.route.name}`;
-      if (shouldDrawCharts) {
-        drawRouteElevationLive(e.routeEleCanvas, { route: rState.route, distanceM: rState.distanceM, units });
-        drawRouteMinimap(e.routeMapCanvas, { route: rState.route, distanceM: rState.distanceM });
+      if (v) {
+        e.routeChartTitle.textContent = v.lapHistory.length > 0
+          ? `Track Timing & Lap Splits — ${v.lapHistory.length} Laps`
+          : `250 m Banking Profile — ${rState.route.velodrome.shortName || rState.route.name}`;
+        e.routeMapTitle.textContent = 'Velodrome Track';
+        e.routeMapSub.textContent = `${v.lapLengthM} m UCI • ${v.aeroShortName}`;
+        if (shouldDrawCharts) {
+          drawVelodromeSplitsChart(e.routeEleCanvas, {
+            route: rState.route,
+            distanceM: rState.distanceM,
+            trackState: v,
+            ftp,
+          });
+          drawVelodromeTrackLive(e.routeMapCanvas, {
+            route: rState.route,
+            distanceM: rState.distanceM,
+            trackState: v,
+          });
+        }
+      } else {
+        e.routeChartTitle.textContent = `Elevation Profile — ${rState.route.name}`;
+        e.routeMapTitle.textContent = 'Course Map';
+        e.routeMapSub.textContent = 'Offline GPS';
+        if (shouldDrawCharts) {
+          drawRouteElevationLive(e.routeEleCanvas, { route: rState.route, distanceM: rState.distanceM, units });
+          drawRouteMinimap(e.routeMapCanvas, { route: rState.route, distanceM: rState.distanceM });
+        }
       }
     } else {
       e.routeHud.classList.add('hidden');
@@ -809,7 +925,13 @@ export class RideView {
     e.valRemTotal.textContent = hasWorkout && wState
       ? `-${formatDuration(wState.totalRemaining)}`
       : hasRoute && rState
-        ? `${formatDistance(rState.remainingM, units)} ${distUnit(units)} left`
+        ? rState.velodrome
+          ? rState.velodrome.remainingSec != null
+            ? `-${formatDuration(rState.velodrome.remainingSec)}`
+            : rState.velodrome.targetLaps
+              ? `Lap ${rState.velodrome.lapNumber}/${rState.velodrome.targetLaps}`
+              : `Lap ${rState.velodrome.lapNumber}`
+          : `${formatDistance(rState.remainingM, units)} ${distUnit(units)} left`
         : '';
     e.valSpeed.textContent = `${formatSpeed(effectiveSpeed, units)} ${speedUnit(units)}`;
     e.valDist.textContent = `${formatDistance(ride.distanceMeters, units)} ${distUnit(units)}`;

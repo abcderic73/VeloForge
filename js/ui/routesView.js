@@ -5,6 +5,7 @@
 import { parseGpxFile, fetchElevationForRoute } from '../routes/gpxParser.js';
 import { GEARBOX_PRESETS } from '../routes/gearbox.js';
 import { drawRouteThumb } from '../charts/canvasCharts.js';
+import { drawVelodromeThumb } from '../routes/velodrome.js';
 import { formatDistance, formatElevation, distUnit } from '../utils/metrics.js';
 
 const ROUTE_DIST_BUCKETS = [
@@ -29,6 +30,7 @@ const TERRAIN_COLORS = {
   Rolling:        '#22c55e',
   Hilly:          '#eab308',
   Mountainous:    '#ef4444',
+  Velodrome:      '#f59e0b',
   'Strava / GPX': '#c084fc',
   Imported:       '#c084fc',
 };
@@ -112,7 +114,7 @@ export class RoutesView {
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
                 <strong style="font-size:13px">${esc(p.name)}</strong>
                 <span class="badge" style="${p.id === activePreset ? 'background:rgba(56,189,248,0.22);color:#7dd3fc' : ''}">
-                  ${p.style === 'sequential' ? '1–24' : '2×12'}
+                  ${p.style === 'sequential' ? '1–24' : p.style === 'track' ? 'Track' : p.style === 'physical' ? 'Real' : '2×12'}
                 </span>
               </div>
               <div style="font-size:11px;color:var(--text-2);margin-top:4px">${esc(p.subtitle)}</div>
@@ -161,6 +163,22 @@ export class RoutesView {
           const isLoaded = this.app.routeEngine.route?.id === r.id;
           const cat = r.category || 'Route';
           const catColor = TERRAIN_COLORS[cat] || '#38bdf8';
+          const velo = r.velodrome;
+          const distBadge = velo
+            ? `${velo.lapLengthM} m lap`
+            : `${formatDistance(r.totalDistanceM, units)} ${distUnit(units)}`;
+          const statsRowHtml = velo
+            ? `
+                <span>🏟️ <strong>${velo.lapLengthM} m</strong> Wood</span>
+                <span>🏔️ <strong>${formatElevation(velo.elevationM, units)}</strong> alt</span>
+                <span><strong>${velo.maxBankDeg}°</strong> bank</span>
+              `
+            : `
+                <span>⛰️ <strong>+${elevText}</strong></span>
+                <span>Max <strong>${r.maxGradePct > 0 ? '+' : ''}${r.maxGradePct}%</strong></span>
+                <span>Min <strong>${r.minGradePct}%</strong></span>
+                ${r.hasElevation === false ? `<span style="color:#fde68a">No &lt;ele&gt; in GPX</span>` : ''}
+              `;
           return `
             <article class="workout-card" style="${isLoaded ? 'border-color:var(--accent)' : ''}">
               <div class="workout-card-top">
@@ -170,7 +188,7 @@ export class RoutesView {
                 </div>
                 <div class="workout-card-badges">
                   <span class="level-badge" style="--lvl-color:${catColor}">${esc(cat)}</span>
-                  <span class="badge">${formatDistance(r.totalDistanceM, units)} ${distUnit(units)}</span>
+                  <span class="badge">${distBadge}</span>
                 </div>
               </div>
               <p class="workout-card-desc">${esc(r.description || '')}</p>
@@ -178,14 +196,11 @@ export class RoutesView {
                 <canvas data-route-thumb="${esc(r.id)}"></canvas>
               </div>
               <div class="workout-stats-row">
-                <span>⛰️ <strong>+${elevText}</strong></span>
-                <span>Max <strong>${r.maxGradePct > 0 ? '+' : ''}${r.maxGradePct}%</strong></span>
-                <span>Min <strong>${r.minGradePct}%</strong></span>
-                ${r.hasElevation === false ? `<span style="color:#fde68a">No &lt;ele&gt; in GPX</span>` : ''}
+                ${statsRowHtml}
               </div>
               <div class="workout-card-actions">
                 <button class="btn btn-primary btn-sm" data-rt-action="ride" data-id="${esc(r.id)}">
-                  ${isLoaded ? '⚡ Active — Go to Ride' : '🗺️ Simulate Route'}
+                  ${isLoaded ? '⚡ Active — Go to Ride' : velo ? '🏟️ Ride Velodrome' : '🗺️ Simulate Route'}
                 </button>
                 ${r.hasElevation === false ? `<button class="btn btn-ghost btn-sm" data-rt-action="fetch-ele" data-id="${esc(r.id)}">⛰️ Fetch Elevation</button>` : ''}
                 ${!r.builtin ? `<button class="btn btn-danger btn-sm" style="margin-left:auto" data-rt-action="delete" data-id="${esc(r.id)}" title="Delete Route">🗑️</button>` : ''}
@@ -200,11 +215,13 @@ export class RoutesView {
       </div>
     `;
 
-    // Render elevation profile thumbnails
+    // Render elevation profile / velodrome thumbnails
     requestAnimationFrame(() => {
       for (const r of sorted) {
         const canvas = this.container.querySelector(`canvas[data-route-thumb="${CSS.escape(r.id)}"]`);
-        if (canvas) drawRouteThumb(canvas, r);
+        if (!canvas) continue;
+        if (r.velodrome) drawVelodromeThumb(canvas, r);
+        else drawRouteThumb(canvas, r);
       }
     });
 

@@ -3722,3 +3722,39 @@ button, input, select, textarea {
     transform: translateY(0);
   }
 }
+
+
+/* ---------- Velodrome Track Mode (Reversible via FEATURES.velodrome) ---------- */
+.route-hud.velodrome-hud {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.14), rgba(15, 22, 35, 0.95));
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+:root[data-theme="light"] .route-hud.velodrome-hud {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.14), rgba(255, 255, 255, 0.97));
+}
+
+.velo-hud-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.route-charts-grid.velodrome-mode {
+  grid-template-columns: 1fr 350px;
+}
+
+.app-shell.ride-focus .route-charts-grid.velodrome-mode {
+  grid-template-columns: 1fr 380px;
+}
+
+@media (max-width: 960px) {
+  .route-charts-grid.velodrome-mode,
+  .app-shell.ride-focus .route-charts-grid.velodrome-mode {
+    grid-template-columns: 1fr;
+  }
+  .velo-hud-controls {
+    align-items: stretch;
+  }
+}

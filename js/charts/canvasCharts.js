@@ -675,8 +675,8 @@ export function drawRouteMinimap(canvas, { route, distanceM = 0 }) {
   // Equirectangular cosine correction for accurate aspect ratio
   const midLatRad = (((minLat + maxLat) / 2) * Math.PI) / 180;
   const cosLat = Math.max(0.2, Math.cos(midLatRad));
-  const spanLon = Math.max(0.0005, (maxLon - minLon) * cosLat);
-  const spanLat = Math.max(0.0005, maxLat - minLat);
+  const spanLon = Math.max(0.0001, (maxLon - minLon) * cosLat);
+  const spanLat = Math.max(0.0001, maxLat - minLat);
 
   const pad = 18;
   const scale = Math.min((w - pad * 2) / spanLon, (h - pad * 2) / spanLat);

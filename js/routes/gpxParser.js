@@ -3,6 +3,8 @@
 // ============================================================================
 
 import { US_ROUTE_DATA } from './library.js';
+import { FEATURES } from '../config.js';
+import { buildVelodromeRoutes } from './velodrome.js';
 
 const EARTH_RADIUS_M = 6371000;
 
@@ -54,8 +56,16 @@ export function buildProcessedRoute({ id, name, location = '', description = '',
     throw new Error('GPX route is too short (under 100 meters).');
   }
 
-  // 2. Resample to uniform spacing (25m for <40km, up to 50m for long gran fondos)
-  const stepM = totalDistanceM > 60000 ? 50 : totalDistanceM > 25000 ? 35 : 25;
+  // 2. Resample to uniform spacing (2m for short circuits/velodromes <2km, 10m <5km, 25-50m for road routes)
+  const stepM = totalDistanceM > 60000
+    ? 50
+    : totalDistanceM > 25000
+      ? 35
+      : totalDistanceM < 2000
+        ? 2
+        : totalDistanceM < 5000
+          ? 10
+          : 25;
   const sampled = [];
   let rawIdx = 0;
 
@@ -317,10 +327,10 @@ export async function fetchElevationForRoute(route, onProgress = () => {}) {
 }
 
 // ============================================================================
-// Built-in Real U.S. Cycling Routes (30 routes across Flat, Rolling, Hilly, Mountainous)
+// Built-in Routes (30 Real U.S. Cycling Routes + Optional Velodromes)
 // ============================================================================
 
-export const BUILTIN_ROUTES = US_ROUTE_DATA.map((r) =>
+const BUILTIN_US_ROUTES = US_ROUTE_DATA.map((r) =>
   buildProcessedRoute({
     id: r.id,
     name: r.name,
@@ -332,3 +342,8 @@ export const BUILTIN_ROUTES = US_ROUTE_DATA.map((r) =>
     rawPoints: r.pts.map(([lat, lon, ele]) => ({ lat, lon, ele })),
   })
 );
+
+export const BUILTIN_ROUTES = [
+  ...BUILTIN_US_ROUTES,
+  ...(FEATURES.velodrome ? buildVelodromeRoutes(buildProcessedRoute) : []),
+];

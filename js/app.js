@@ -1028,6 +1028,17 @@ class VeloForgeApp {
         seqIndex: this.routeEngine.gearbox.seqIndex,
         frontIndex: this.routeEngine.gearbox.frontIndex,
         rearIndex: this.routeEngine.gearbox.rearIndex,
+        ...(rt.velodrome ? {
+          trackEventId: this.routeEngine.trackEventId,
+          trackAeroId: this.routeEngine.trackAeroId,
+          trackElapsedSec: this.routeEngine.trackElapsedSec,
+          totalTrackDistanceM: this.routeEngine.totalTrackDistanceM,
+          lapNumber: this.routeEngine.lapNumber,
+          lapElapsedSec: this.routeEngine.lapElapsedSec,
+          lapHistory: this.routeEngine.lapHistory.slice(-120),
+          bestLap: this.routeEngine.bestLap,
+          lastLap: this.routeEngine.lastLap,
+        } : {}),
       };
     }
 
@@ -1141,16 +1152,28 @@ class VeloForgeApp {
         this.routeEngine.load(route, {
           gearboxPreset: rs.gearboxPreset || this.settings.virtualGearPreset || 'zwift-24',
           trainerDifficultyPct: rs.trainerDifficultyPct ?? this.settings.trainerDifficultyPct ?? 50,
+          trackEventId: rs.trackEventId,
+          trackAeroId: rs.trackAeroId,
         });
         this.routeEngine.distanceM = Math.max(0, Math.min(Number(rs.distanceM) || 0, route.totalDistanceM));
         this.routeEngine.elevationGainM = Number(rs.elevationGainM) || 0;
         this.routeEngine.currentSpeedMps = Number(rs.currentSpeedMps) || 0;
         this.routeEngine.loopRoute = Boolean(rs.loopRoute);
         this.routeEngine._lastElevationM = this.routeEngine.sampleAt(this.routeEngine.distanceM)?.ele ?? null;
+        if (route.velodrome) {
+          this.routeEngine.trackElapsedSec = Number(rs.trackElapsedSec) || 0;
+          this.routeEngine.totalTrackDistanceM = Number(rs.totalTrackDistanceM) || 0;
+          this.routeEngine.lapNumber = Math.max(1, Number(rs.lapNumber) || 1);
+          this.routeEngine.lapElapsedSec = Number(rs.lapElapsedSec) || 0;
+          this.routeEngine.lapHistory = Array.isArray(rs.lapHistory) ? rs.lapHistory : [];
+          this.routeEngine.bestLap = rs.bestLap || null;
+          this.routeEngine.lastLap = rs.lastLap || null;
+        }
 
         const gb = this.routeEngine.gearbox;
-        if (gb.preset.style === 'sequential' && typeof rs.seqIndex === 'number') {
-          gb.seqIndex = Math.max(0, Math.min(gb.preset.ratios.length - 1, rs.seqIndex));
+        if ((gb.preset.style === 'sequential' || gb.preset.style === 'track') && typeof rs.seqIndex === 'number') {
+          const maxIdx = (gb.preset.style === 'track' ? gb.preset.gears.length : gb.preset.ratios.length) - 1;
+          gb.seqIndex = Math.max(0, Math.min(maxIdx, rs.seqIndex));
         } else if (gb.preset.style === 'sram') {
           if (typeof rs.frontIndex === 'number') {
             gb.frontIndex = Math.max(0, Math.min(gb.preset.chainrings.length - 1, rs.frontIndex));
@@ -1905,7 +1928,23 @@ class VeloForgeApp {
     this.devices.mode = 'sim';
     this.routeEngine.dispatchEffectiveGrade(true);
     this.navigate('ride');
-    this.toast(`Loaded route "${route.name}" with ${this.routeEngine.gearbox.preset.shortName} shifting!`, 'success');
+    if (route.velodrome) {
+      this.toast(`Loaded ${route.name} (${route.velodrome.lapLengthM} m wood • ${route.velodrome.elevationM} m altitude)!`, 'success');
+    } else {
+      this.toast(`Loaded route "${route.name}" with ${this.routeEngine.gearbox.preset.shortName} shifting!`, 'success');
+    }
+  }
+
+  setTrackEvent(eventId) {
+    if (!this.routeEngine.isVelodrome) return;
+    this.routeEngine.setTrackEvent(eventId);
+    this.views.ride.render({ forceCharts: true });
+  }
+
+  setTrackAero(aeroId) {
+    if (!this.routeEngine.isVelodrome) return;
+    this.routeEngine.setTrackAero(aeroId);
+    this.views.ride.render({ forceCharts: true });
   }
 
   clearActiveWorkoutOrRoute() {

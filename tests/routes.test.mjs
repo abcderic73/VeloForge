@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { buildProcessedRoute, BUILTIN_ROUTES } from '../js/routes/gpxParser.js';
 import { VirtualGearbox } from '../js/routes/gearbox.js';
 import { RouteEngine } from '../js/routes/routeEngine.js';
+import { sampleVelodromeAt, computeCornerGLoad } from '../js/routes/velodrome.js';
+import { stepCyclingSpeedMps } from '../js/utils/metrics.js';
 
 function makeSyntheticClimbRoute() {
   // ~1 km straight north climb rising 60m (~6% grade)
@@ -42,13 +44,14 @@ describe('GPX Route Processing & Built-in Library', () => {
     }));
   });
 
-  it('verifies all built-in U.S. routes are valid and have unique IDs', () => {
+  it('verifies all built-in routes are valid and have unique IDs', () => {
     const ids = new Set();
     assert.ok(BUILTIN_ROUTES.length >= 20);
     for (const rt of BUILTIN_ROUTES) {
       assert.ok(rt.id && !ids.has(rt.id), `Duplicate or missing route id: ${rt.id}`);
       ids.add(rt.id);
-      assert.ok(rt.totalDistanceM >= 500, `Route ${rt.id} too short`);
+      const minLen = rt.velodrome ? 200 : 500;
+      assert.ok(rt.totalDistanceM >= minLen, `Route ${rt.id} too short`);
       assert.ok(rt.points.length >= 10, `Route ${rt.id} too few points`);
     }
   });
@@ -107,5 +110,60 @@ describe('RouteEngine', () => {
     assert.ok(engine.distanceM > 30, `Expected rider to advance along climb, got ${engine.distanceM}m`);
     assert.ok(engine.elevationGainM > 1, `Expected positive elevation gain, got ${engine.elevationGainM}m`);
     assert.ok(sentGrades.length >= 2);
+  });
+});
+
+describe('Velodrome Mode (Velódromo Bicentenario, Aguascalientes)', () => {
+  it('provides exact 250m high-resolution geometry, banking profile, and corner G-load', () => {
+    const veloRoute = BUILTIN_ROUTES.find((r) => r.id === 'velo-aguascalientes-bicentenario');
+    assert.ok(veloRoute, 'Expected Aguascalientes built-in velodrome route');
+    assert.equal(veloRoute.totalDistanceM, 250);
+    assert.equal(veloRoute.velodrome.elevationM, 1887);
+    assert.ok(veloRoute.points.length >= 100, `Expected high-res oval points, got ${veloRoute.points.length}`);
+
+    const straight = sampleVelodromeAt(veloRoute.velodrome, 0);
+    const turnApex = sampleVelodromeAt(veloRoute.velodrome, 52.5);
+    assert.equal(straight.section, 'Home Straight');
+    assert.ok(straight.bankAngleDeg <= 15);
+    assert.equal(turnApex.section, 'Turn 1–2');
+    assert.ok(turnApex.bankAngleDeg >= 40);
+
+    const gStraight = computeCornerGLoad(14.0, straight.curvatureInvM);
+    const gTurn = computeCornerGLoad(14.0, turnApex.curvatureInvM);
+    assert.equal(gStraight, 1.0);
+    assert.ok(gTurn > 1.25 && gTurn < 1.8, `Expected realistic corner G-load, got ${gTurn}`);
+  });
+
+  it('models high-altitude wood-track speed advantage, sub-second lap splits, and 1km event completion', () => {
+    const veloRoute = BUILTIN_ROUTES.find((r) => r.id === 'velo-aguascalientes-bicentenario');
+    assert.ok(veloRoute);
+
+    // Compare steady-state speed at 300W: Aguascalientes Pursuit Aero vs sea-level road
+    let vRoad = 10;
+    let vTrack = 10;
+    for (let i = 0; i < 60; i++) {
+      vRoad = stepCyclingSpeedMps(vRoad, 300, 75, 0, 1.0);
+      vTrack = stepCyclingSpeedMps(vTrack, 300, 75, 0, 1.0, { ...veloRoute.physics, cda: 0.215 });
+    }
+    assert.ok(vTrack * 3.6 > vRoad * 3.6 + 6, `Expected significant altitude+aero speed gain (track ${(vTrack * 3.6).toFixed(1)} vs road ${(vRoad * 3.6).toFixed(1)})`);
+
+    // Simulate a 1 km Time Trial (4 laps) in RouteEngine
+    let completed = false;
+    const engine = new RouteEngine({
+      getSettings: () => ({ weightKg: 75 }),
+      onComplete: () => { completed = true; },
+    });
+    engine.load(veloRoute, { gearboxPreset: 'track-fixed', trackEventId: 'kilo', trackAeroId: 'pursuit' });
+    assert.equal(engine.loopRoute, true);
+    assert.equal(engine.gearbox.getState().style, 'track');
+    assert.ok(engine.gearbox.getState().gearInches > 80);
+
+    for (let sec = 0; sec < 120 && !completed; sec++) {
+      engine.tickSecond(360);
+    }
+    assert.equal(completed, true, 'Expected 1 km Kilo (4 laps) to complete within 120s at 360W');
+    const finalState = engine.getCurrentState();
+    assert.equal(finalState.velodrome.lapHistory.length, 4);
+    assert.ok(finalState.velodrome.bestLap.timeSec > 10 && finalState.velodrome.bestLap.timeSec < 25);
   });
 });

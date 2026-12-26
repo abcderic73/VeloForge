@@ -3,6 +3,24 @@
 // Designed for single-speed / Zwift Cog setups on FTMS smart trainers
 // ============================================================================
 
+import { FEATURES } from '../config.js';
+
+// Classic velodrome fixed-gear setups (chainring × cog -> gear inches on 27" wheel)
+const TRACK_FIXED_GEARS = [
+  { ring: 48, cog: 16 }, // 81.0"  (Warmup / Spin)
+  { ring: 49, cog: 15 }, // 88.2"  (Endurance / Cadence)
+  { ring: 50, cog: 15 }, // 90.0"  (Junior / Tempo)
+  { ring: 52, cog: 15 }, // 93.6"  (Scratch / Points)
+  { ring: 53, cog: 15 }, // 95.4"  (Fast Bunch)
+  { ring: 54, cog: 15 }, // 97.2"  (Team Pursuit)
+  { ring: 54, cog: 14 }, // 104.1" (Kilo / Sprint)
+  { ring: 56, cog: 14 }, // 108.0" (Elite Pursuit)
+  { ring: 58, cog: 14 }, // 111.9" (Hour Record)
+  { ring: 60, cog: 14 }, // 115.7" (Aguascalientes Record)
+  { ring: 62, cog: 14 }, // 119.6" (Flying 200m)
+  { ring: 64, cog: 13 }, // 132.9" (World Record Big Gear)
+];
+
 // Zwift-style 24-speed sequential ratios (Gear 1 = 0.75 climbing -> Gear 24 = 5.49 sprint)
 const ZWIFT_24_RATIOS = [
   0.75, 0.87, 0.99, 1.11, 1.23, 1.38, 1.53, 1.68,
@@ -61,6 +79,17 @@ export const GEARBOX_PRESETS = {
     style: 'physical',
     subtitle: 'Pure road gradient (0% virtual shift offset) — ideal for Wahoo KICKR CLIMB, Elite Rizer & real shifting',
   },
+  ...(FEATURES.velodrome ? {
+    'track-fixed': {
+      id: 'track-fixed',
+      name: 'Velodrome Fixed Gear (Gear Inches)',
+      shortName: 'Track Fixed',
+      style: 'track',
+      subtitle: 'Real track chainring × cog ratios from 48×16 (81") up to 64×13 (133")',
+      gears: TRACK_FIXED_GEARS,
+      defaultGearIndex: 4, // 53×15 (95.4")
+    },
+  } : {}),
 };
 
 // Baseline physical ratio of a typical Zwift Cog single-speed setup (~36x14 or 42x17 ≈ 2.50)
@@ -82,7 +111,7 @@ export class VirtualGearbox {
   setPreset(presetId) {
     const p = GEARBOX_PRESETS[presetId] || GEARBOX_PRESETS['zwift-24'];
     this.presetId = p.id;
-    if (p.style === 'sequential') {
+    if (p.style === 'sequential' || p.style === 'track') {
       this.seqIndex = p.defaultGearIndex;
     } else if (p.style === 'sram') {
       this.frontIndex = p.defaultFront;
@@ -94,8 +123,9 @@ export class VirtualGearbox {
   shiftUp() {
     const p = this.preset;
     if (p.style === 'physical') return false;
-    if (p.style === 'sequential') {
-      if (this.seqIndex < p.ratios.length - 1) {
+    if (p.style === 'sequential' || p.style === 'track') {
+      const len = p.style === 'track' ? p.gears.length : p.ratios.length;
+      if (this.seqIndex < len - 1) {
         this.seqIndex += 1;
         return true;
       }
@@ -124,7 +154,7 @@ export class VirtualGearbox {
   shiftDown() {
     const p = this.preset;
     if (p.style === 'physical') return false;
-    if (p.style === 'sequential') {
+    if (p.style === 'sequential' || p.style === 'track') {
       if (this.seqIndex > 0) {
         this.seqIndex -= 1;
         return true;
@@ -171,6 +201,10 @@ export class VirtualGearbox {
     if (p.style === 'physical') {
       return BASELINE_RATIO;
     }
+    if (p.style === 'track') {
+      const g = p.gears[this.seqIndex] || p.gears[0];
+      return g.ring / g.cog;
+    }
     if (p.style === 'sequential') {
       return p.ratios[this.seqIndex];
     }
@@ -212,6 +246,28 @@ export class VirtualGearbox {
         rearCog: null,
         rearPosition: 0,
         rearCount: 0,
+      };
+    }
+
+    if (p.style === 'track') {
+      const g = p.gears[this.seqIndex] || p.gears[0];
+      const gearInches = Number((ratio * 27).toFixed(1));
+      return {
+        presetId: p.id,
+        presetName: p.name,
+        shortName: p.shortName,
+        style: 'track',
+        gearNumber: this.seqIndex + 1,
+        maxGear: p.gears.length,
+        primaryLabel: `${g.ring} × ${g.cog}T`,
+        secondaryLabel: `${gearInches}" • Track Gear ${this.seqIndex + 1}/${p.gears.length}`,
+        ratio: Number(ratio.toFixed(2)),
+        gearInches,
+        gradeOffsetPct,
+        frontRing: g.ring,
+        rearCog: g.cog,
+        rearPosition: this.seqIndex + 1,
+        rearCount: p.gears.length,
       };
     }
 

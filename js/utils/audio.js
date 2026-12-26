@@ -69,6 +69,22 @@ class AudioCueEngine {
     this.tone(783.99, 0.14, 'triangle', 0.15, 0.28);
     this.tone(1046.5, 0.35, 'triangle', 0.18, 0.42);
   }
+
+  lapTick() {
+    this.tone(880, 0.06, 'sine', 0.09, 0);
+  }
+
+  /**
+   * Classic metallic velodrome bell (final lap / bell lap cue)
+   */
+  trackBell() {
+    // Two rapid strikes with bright inharmonic partials
+    for (const strike of [0, 0.22]) {
+      this.tone(1318.5, 0.42, 'sine', 0.16, strike);
+      this.tone(2637.0, 0.32, 'triangle', 0.11, strike);
+      this.tone(3520.0, 0.22, 'sine', 0.07, strike);
+    }
+  }
 }
 
 export const audioCues = new AudioCueEngine();

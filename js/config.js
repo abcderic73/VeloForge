@@ -2,6 +2,11 @@
 // Configuration, BLE UUIDs, Zones & Built-in Workouts
 // ============================================================================
 
+export const FEATURES = {
+  // Set to false to cleanly disable built-in velodrome tracks & velodrome HUD/gearbox
+  velodrome: true,
+};
+
 export const BLE_UUIDS = {
   // Fitness Machine Service (Smart Trainers)
   FTMS_SERVICE: 0x1826,
