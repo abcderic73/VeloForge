@@ -80,15 +80,19 @@ export class VirtualTrainerSimulator {
     this._phase += 0.35;
     const noise = (Math.random() - 0.5) * 2; // -1..1
 
-    // Cadence with small natural cadence micro-variation
-    const desiredCadence = this.baseCadence <= 5
+    // Cadence with small natural cadence micro-variation (scaled down gently at low RPM)
+    const jitterScale = Math.min(1, this.baseCadence / 40);
+    const desiredCadence = this.baseCadence <= 0
       ? 0
-      : Math.max(40, this.baseCadence + Math.sin(this._phase * 0.7) * 1.8 + noise * 1.2);
+      : Math.max(1, this.baseCadence + (Math.sin(this._phase * 0.7) * 1.8 + noise * 1.2) * jitterScale);
     this._currentCadence += (desiredCadence - this._currentCadence) * 0.35;
+    if (desiredCadence === 0 && this._currentCadence < 0.6) {
+      this._currentCadence = 0;
+    }
 
     // Target instantaneous mechanical watts depending on trainer mode
     let desiredPower = 0;
-    if (this._currentCadence < 15) {
+    if (this.baseCadence <= 0 || this._currentCadence < 5) {
       desiredPower = 0;
     } else if (this.mode === 'erg') {
       // ERG mode holds targetPower (scaled only if user drops cadence to 0)

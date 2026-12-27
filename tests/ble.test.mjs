@@ -6,6 +6,7 @@ import { HeartRateDriver, CyclingPowerDriver, CSCDriver } from '../js/ble/sensor
 import { ZwiftControllerDriver } from '../js/ble/zwiftController.js';
 import { BleAutoReconnector } from '../js/ble/reconnect.js';
 import { DeviceManager } from '../js/ble/deviceManager.js';
+import { VirtualTrainerSimulator } from '../js/ble/simulator.js';
 
 function makeDataView(bytes) {
   const arr = new Uint8Array(bytes);
@@ -251,5 +252,33 @@ describe('BleAutoReconnector', () => {
     await new Promise((r) => setTimeout(r, 40));
     assert.equal(called, false);
     assert.equal(rec2.active, false);
+  });
+});
+
+describe('VirtualTrainerSimulator', () => {
+  it('honors cadence settings below 40 rpm and drops cleanly to 0 rpm when coasting', () => {
+    let latest = null;
+    const sim = new VirtualTrainerSimulator({
+      onData: (d) => { latest = d; },
+      getSettings: () => ({ ftp: 250, weightKg: 75, maxHr: 190, restingHr: 55 }),
+    });
+
+    // Low cadence (25 rpm) should converge near 25 rather than clamping to 40
+    sim.setRiderControls({ cadence: 25, effort: 1.0 });
+    sim._currentCadence = 25;
+    for (let i = 0; i < 20; i++) sim._tick();
+    assert.ok(latest.cadence >= 20 && latest.cadence <= 30, `Expected ~25 rpm, got ${latest.cadence}`);
+    assert.ok(latest.power > 0, `Expected non-zero power at 25 rpm, got ${latest.power}`);
+
+    // Very low cadence (10 rpm) should converge near 10
+    sim.setRiderControls({ cadence: 10 });
+    for (let i = 0; i < 25; i++) sim._tick();
+    assert.ok(latest.cadence >= 7 && latest.cadence <= 13, `Expected ~10 rpm, got ${latest.cadence}`);
+
+    // Zero cadence (0 rpm) should coast cadence and power all the way down to 0
+    sim.setRiderControls({ cadence: 0 });
+    for (let i = 0; i < 30; i++) sim._tick();
+    assert.equal(latest.cadence, 0);
+    assert.equal(latest.power, 0);
   });
 });
