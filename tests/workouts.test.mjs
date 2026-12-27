@@ -122,16 +122,48 @@ describe('WorkoutEngine', () => {
 });
 
 describe('Built-in Workouts & Intervals.icu Conversion', () => {
-  it('ensures every built-in workout has unique ID and valid segments', () => {
+  it('ensures every built-in workout has unique ID, valid segments, and full coverage across all zones', () => {
     const ids = new Set();
-    assert.ok(BUILTIN_WORKOUTS.length >= 20);
+    const names = new Set();
+    const byCategory = new Map();
+    assert.ok(BUILTIN_WORKOUTS.length >= 100, `Expected at least 100 built-in workouts, got ${BUILTIN_WORKOUTS.length}`);
+
     for (const w of BUILTIN_WORKOUTS) {
       assert.ok(w.id && !ids.has(w.id), `Duplicate or missing workout id: ${w.id}`);
+      assert.ok(w.name && !names.has(w.name), `Duplicate or missing workout name: ${w.name}`);
       ids.add(w.id);
+      names.add(w.name);
+
       const segs = expandWorkoutBlocks(w.blocks);
       assert.ok(segs.length > 0, `Workout ${w.id} has no segments`);
       const total = segs.reduce((s, x) => s + x.duration, 0);
       assert.ok(total >= 300, `Workout ${w.id} unexpectedly short (${total}s)`);
+
+      // Ensure contiguous segments and reasonable power targets
+      for (let i = 0; i < segs.length; i++) {
+        if (i > 0) assert.equal(segs[i].startSec, segs[i - 1].endSec, `Non-contiguous segments in ${w.id}`);
+        assert.ok(segs[i].powerStart > 0 && segs[i].powerStart <= 2.2, `Out-of-range powerStart in ${w.id}`);
+        assert.ok(segs[i].powerEnd > 0 && segs[i].powerEnd <= 2.2, `Out-of-range powerEnd in ${w.id}`);
+      }
+
+      byCategory.set(w.category, (byCategory.get(w.category) || 0) + 1);
+    }
+
+    const expectedCategories = [
+      'Recovery',
+      'Endurance',
+      'Tempo',
+      'Sweet Spot',
+      'Threshold',
+      'VO2 Max',
+      'Anaerobic',
+      'Sprint',
+      'Test',
+    ];
+    for (const cat of expectedCategories) {
+      const count = byCategory.get(cat) || 0;
+      const minExpected = cat === 'Test' ? 4 : 7;
+      assert.ok(count >= minExpected, `Category ${cat} has only ${count} workouts (expected >= ${minExpected})`);
     }
   });
 

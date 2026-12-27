@@ -13,7 +13,20 @@ const DURATION_BUCKETS = [
   { id: '30',   label: '≤30m',        match: (sec) => sec <= 32 * 60 },
   { id: '45',   label: '45m',         match: (sec) => sec > 32 * 60 && sec <= 52 * 60 },
   { id: '60',   label: '60m',         match: (sec) => sec > 52 * 60 && sec <= 68 * 60 },
-  { id: '75+',  label: '75m+',        match: (sec) => sec > 68 * 60 },
+  { id: '75',   label: '75m',         match: (sec) => sec > 68 * 60 && sec <= 82 * 60 },
+  { id: '90+',  label: '90m+',        match: (sec) => sec > 82 * 60 },
+];
+
+const CATEGORY_ORDER = [
+  'Recovery',
+  'Endurance',
+  'Tempo',
+  'Sweet Spot',
+  'Threshold',
+  'VO2 Max',
+  'Anaerobic',
+  'Sprint',
+  'Test',
 ];
 
 const SORT_OPTIONS = [
@@ -36,8 +49,10 @@ const CATEGORY_COLORS = {
   Threshold:   '#eab308',
   'VO2 Max':   '#f97316',
   Anaerobic:   '#ef4444',
-  Test:        '#c084fc',
+  Sprint:      '#c084fc',
+  Test:        '#ec4899',
   Custom:      '#38bdf8',
+  Imported:    '#38bdf8',
 };
 
 export class WorkoutsView {
@@ -53,7 +68,14 @@ export class WorkoutsView {
 
   render() {
     const allWorkouts = this.app.getAllWorkouts();
-    const categories = ['All', ...new Set(allWorkouts.map((w) => w.category || 'Custom'))];
+    const catCounts = new Map();
+    for (const w of allWorkouts) {
+      const cat = w.category || 'Custom';
+      catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
+    }
+    const orderedCats = CATEGORY_ORDER.filter((c) => catCounts.has(c));
+    const extraCats = [...catCounts.keys()].filter((c) => !CATEGORY_ORDER.includes(c));
+    const categories = ['All', ...orderedCats, ...extraCats];
     const ftp = this.app.settings.ftp || 250;
 
     // Precompute segments & stats once per workout for fast filtering, sorting, and rendering
@@ -136,9 +158,17 @@ export class WorkoutsView {
       <div class="workout-filters-bar">
         <div class="toolbar" style="margin-bottom:0">
           <div class="filter-pills" id="wv-cats">
-            ${categories.map((c) => `
-              <button class="filter-pill ${c === this.activeCategory ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>
-            `).join('')}
+            ${categories.map((c) => {
+              const count = c === 'All' ? allWorkouts.length : (catCounts.get(c) || 0);
+              const dotColor = c === 'All' ? null : (CATEGORY_COLORS[c] || '#38bdf8');
+              return `
+                <button class="filter-pill ${c === this.activeCategory ? 'active' : ''}" data-cat="${escapeHtml(c)}">
+                  ${dotColor ? `<span class="filter-pill-dot" style="background:${dotColor}" aria-hidden="true"></span>` : ''}
+                  <span>${escapeHtml(c)}</span>
+                  <span class="filter-pill-count">${count}</span>
+                </button>
+              `;
+            }).join('')}
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input type="search" class="input" id="wv-search" placeholder="Search workouts…" value="${escapeHtml(this.searchQuery)}" style="width:190px" />

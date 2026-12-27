@@ -1,7 +1,8 @@
 // ============================================================================
-// VeloForge 50-Workout Structured Training Library
-// Original TrainerRoad-style workouts across Recovery, Endurance, Tempo,
-// Sweet Spot, Threshold & Over-Unders, VO2 Max, Anaerobic, and FTP Testing.
+// VeloForge 100-Workout Structured Training Library
+// Original TrainerRoad-style workouts across Recovery (Z1), Endurance (Z2),
+// Tempo (Z3), Sweet Spot, Threshold & Over-Unders (Z4), VO2 Max (Z5),
+// Anaerobic (Z6), Sprint / Neuromuscular (Z7), and FTP / Power Testing.
 // ============================================================================
 
 /**
@@ -51,7 +52,7 @@ function burstBlock(segCount, baseSec, basePower, burstSec, burstPower, label, m
 
 export const BUILTIN_WORKOUTS = [
   // ==========================================================================
-  // 1. RECOVERY (5 Workouts)
+  // 1. RECOVERY (9 Workouts — Zone 1)
   // ==========================================================================
   {
     id: 'builtin-quick-demo',
@@ -65,6 +66,21 @@ export const BUILTIN_WORKOUTS = [
       { type: 'warmup', duration: 60, powerLow: 0.50, powerHigh: 0.70, label: 'Quick Warmup', message: 'Checking ERG ramp response.' },
       { type: 'intervals', repeat: 2, onDuration: 45, onPower: 1.05, offDuration: 45, offPower: 0.55, label: 'ERG Check Surge' },
       { type: 'cooldown', duration: 60, powerLow: 0.65, powerHigh: 0.45, label: 'Quick Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-recovery-shakeout-20',
+    name: 'Morning Shakeout 20',
+    category: 'Recovery',
+    level: 1.2,
+    author: 'VeloForge',
+    description: 'Quick 20-minute leg loosener at 45–52% FTP — ideal for rest days, travel, or flushing stiffness after a hard block.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 240, powerLow: 0.40, powerHigh: 0.50, label: 'Easy Spin-Up', message: 'Keep tension feather-light and loosen up the hips.' },
+      { type: 'steady', duration: 420, power: 0.50, label: 'Zone 1 Flush', message: 'Easy breathing, relaxed grip on the tops.' },
+      { type: 'steady', duration: 300, power: 0.52, label: 'Smooth Cadence', message: 'Hold a comfortable 88–92 rpm spin.' },
+      { type: 'cooldown', duration: 240, powerLow: 0.48, powerHigh: 0.38, label: 'Cooldown' },
     ],
   },
   {
@@ -114,6 +130,23 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-recovery-single-leg-45',
+    name: 'Single-Leg & Spin Drills 45',
+    category: 'Recovery',
+    level: 2.4,
+    author: 'VeloForge',
+    description: '45-minute Zone 1 pedaling technique session with 6 x 1 min isolated-leg drills and 4 x 30s high-cadence spin-ups.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 300, powerLow: 0.42, powerHigh: 0.52, label: 'Easy Warmup', message: 'Warm up gently before starting technique drills.' },
+      { type: 'steady', duration: 180, power: 0.52, label: 'Two-Leg Rhythm' },
+      { type: 'intervals', repeat: 6, onDuration: 60, onPower: 0.50, offDuration: 120, offPower: 0.54, label: 'Single-Leg Drill', message: 'Alternate left/right leg focus each rep — eliminate the dead spot at the top of the stroke.' },
+      { type: 'steady', duration: 240, power: 0.55, label: 'Smooth Circles', message: 'Blend both legs together with crisp, silent pedal strokes.' },
+      { type: 'intervals', repeat: 4, onDuration: 30, onPower: 0.62, offDuration: 120, offPower: 0.50, label: 'Fast-Pedal Spin', message: 'Spin smoothly up to 105–115 rpm with zero saddle bounce.' },
+      { type: 'cooldown', duration: 300, powerLow: 0.50, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-recovery-openers-35',
     name: 'Pre-Race Openers 35',
     category: 'Recovery',
@@ -130,9 +163,44 @@ export const BUILTIN_WORKOUTS = [
       { type: 'cooldown', duration: 420, powerLow: 0.58, powerHigh: 0.42, label: 'Easy Cooldown', message: 'Legs primed and fresh — hydrate and rest up!' },
     ],
   },
+  {
+    id: 'builtin-recovery-taper-45',
+    name: 'Race Week Taper 45',
+    category: 'Recovery',
+    level: 2.8,
+    author: 'VeloForge',
+    description: '45-minute taper sharpener: relaxed Zone 1–2 cruising with 2 x 2 min @ 95% FTP and 4 x 15s snappy openers to stay sharp without fatigue.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.44, powerHigh: 0.62, label: 'Easy Warmup', message: 'Keep effort light and conversational during race week.' },
+      { type: 'steady', duration: 180, power: 0.54, label: 'Relaxed Spin' },
+      { type: 'intervals', repeat: 2, onDuration: 120, onPower: 0.95, offDuration: 240, offPower: 0.52, label: 'Sub-FTP Sharpener', message: 'Controlled 2-min lift — feel snappy, never strained.' },
+      { type: 'steady', duration: 300, power: 0.55, label: 'Easy Aerobic Spin' },
+      { type: 'intervals', repeat: 4, onDuration: 15, onPower: 1.30, offDuration: 105, offPower: 0.52, label: 'Fast-Twitch Pop', message: 'Quick 15s neuromuscular pop, then immediately spin easy.' },
+      { type: 'steady', duration: 240, power: 0.54, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 300, powerLow: 0.52, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-recovery-flush-60',
+    name: 'Easy Spin 60',
+    category: 'Recovery',
+    level: 3.0,
+    author: 'VeloForge',
+    description: 'Full 60-minute low-stress active recovery ride gently undulating between 48% and 55% FTP for deep circulation and recovery.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.40, powerHigh: 0.50, label: 'Gentle Start', message: 'Keep resistance light and stay completely aerobic.' },
+      { type: 'steady', duration: 900, power: 0.52, label: 'Zone 1 Cruise 1', message: 'Relax shoulders, jaw, and hands — zero tension.' },
+      { type: 'steady', duration: 600, power: 0.55, label: 'Upper Zone 1', message: 'Keep cadence smooth around 88–92 rpm.' },
+      { type: 'steady', duration: 840, power: 0.50, label: 'Zone 1 Cruise 2' },
+      { type: 'steady', duration: 600, power: 0.54, label: 'Easy Flush' },
+      { type: 'cooldown', duration: 300, powerLow: 0.50, powerHigh: 0.38, label: 'Cooldown' },
+    ],
+  },
 
   // ==========================================================================
-  // 2. ENDURANCE (8 Workouts)
+  // 2. ENDURANCE (14 Workouts — Zone 2)
   // ==========================================================================
   {
     id: 'builtin-endurance-30',
@@ -164,6 +232,22 @@ export const BUILTIN_WORKOUTS = [
       { type: 'steady', duration: 540, power: 0.65, label: 'Aerobic Cruise' },
       { type: 'steady', duration: 480, power: 0.72, label: 'Upper Zone 2' },
       { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.45, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-endurance-cadence-45',
+    name: 'Aerobic Spin-Ups 45',
+    category: 'Endurance',
+    level: 3.1,
+    author: 'VeloForge',
+    description: '45-minute Zone 2 endurance base (66% FTP) with 5 x 1 min high-cadence spin-ups (100–110 rpm) at 73% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 300, powerLow: 0.46, powerHigh: 0.65, label: 'Warmup' },
+      { type: 'steady', duration: 300, power: 0.66, label: 'Zone 2 Base' },
+      { type: 'intervals', repeat: 5, onDuration: 60, onPower: 0.73, offDuration: 240, offPower: 0.66, label: 'High-Cadence Spin-Up', message: 'Lift cadence smoothly to 100–110 rpm while keeping upper body calm.' },
+      { type: 'steady', duration: 300, power: 0.68, label: 'Steady Finish' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.44, label: 'Cooldown' },
     ],
   },
   {
@@ -226,6 +310,39 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-endurance-progressive-60',
+    name: 'Negative-Split Endurance 60',
+    category: 'Endurance',
+    level: 4.5,
+    author: 'VeloForge',
+    description: '60-minute progressive Zone 2 ride stepping smoothly from 62% up to 75% FTP every 10 minutes to build late-ride durability.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 300, powerLow: 0.45, powerHigh: 0.60, label: 'Warmup' },
+      { type: 'steady', duration: 600, power: 0.62, label: 'Step 1 (62% FTP)', message: 'Start easy and bank energy for the final 20 minutes.' },
+      { type: 'steady', duration: 600, power: 0.66, label: 'Step 2 (66% FTP)' },
+      { type: 'steady', duration: 600, power: 0.69, label: 'Step 3 (69% FTP)', message: 'Mid-Zone 2 groove — keep breathing calm and deep.' },
+      { type: 'steady', duration: 600, power: 0.72, label: 'Step 4 (72% FTP)' },
+      { type: 'steady', duration: 600, power: 0.75, label: 'Step 5 (75% FTP)', message: 'Strongest 10 minutes at the top of Zone 2 — hold smooth cadence!' },
+      { type: 'cooldown', duration: 300, powerLow: 0.62, powerHigh: 0.44, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-endurance-torque-60',
+    name: 'Low-Cadence Base 60',
+    category: 'Endurance',
+    level: 4.6,
+    author: 'VeloForge',
+    description: '60-minute aerobic strength ride combining steady Zone 2 cruising with 4 x 5 min low-cadence (65–72 rpm) seated torque blocks at 74% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.46, powerHigh: 0.65, label: 'Warmup' },
+      { type: 'steady', duration: 240, power: 0.66, label: 'Aerobic Base' },
+      { type: 'intervals', repeat: 4, onDuration: 300, onPower: 0.74, offDuration: 360, offPower: 0.66, label: 'Low-Cadence Z2', message: 'Drop cadence to 65–72 rpm with steady core tension, then spin freely at 90 rpm between blocks.' },
+      { type: 'cooldown', duration: 360, powerLow: 0.60, powerHigh: 0.44, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-endurance-75',
     name: 'Long Base 75',
     category: 'Endurance',
@@ -240,6 +357,21 @@ export const BUILTIN_WORKOUTS = [
       { type: 'steady', duration: 900, power: 0.66, label: 'Zone 2 Block 2', message: 'Stand for 15–20 seconds every 10 minutes to stay comfortable.' },
       { type: 'steady', duration: 600, power: 0.73, label: 'High Zone 2' },
       { type: 'steady', duration: 840, power: 0.68, label: 'Closing Endurance' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.44, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-endurance-kicks-75',
+    name: 'Endurance Kicks 75',
+    category: 'Endurance',
+    level: 5.5,
+    author: 'VeloForge',
+    description: '75-minute aerobic base ride at 68% FTP punctuated by 6 x 15s crisp standing surges at 115% FTP every 10 minutes.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.46, powerHigh: 0.66, label: 'Warmup' },
+      ...burstBlock(6, 585, 0.68, 15, 1.15, 'Aerobic Block', 'Cruise steadily in Zone 2, then rise out of the saddle for each 15s kick!'),
+      { type: 'steady', duration: 240, power: 0.66, label: 'Closing Spin' },
       { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.44, label: 'Cooldown' },
     ],
   },
@@ -263,6 +395,32 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-endurance-rolling-hills-90',
+    name: 'Rolling Hills Base 90',
+    category: 'Endurance',
+    level: 6.6,
+    author: 'VeloForge',
+    description: '90-minute undulating endurance terrain simulator with 4 progressive aerobic climbs stepping from 66% → 72% → 78% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.46, powerHigh: 0.65, label: 'Warmup' },
+      ...repeatSets(
+        4,
+        (set) => [
+          { type: 'steady', duration: 300, power: 0.66, label: `Hill ${set}: Approach`, message: 'Steady Zone 2 lead-in to the roller.' },
+          { type: 'steady', duration: 240, power: 0.72, label: `Hill ${set}: Lower Slope` },
+          { type: 'steady', duration: 180, power: 0.78, label: `Hill ${set}: Crest`, message: 'Low Tempo over the top — stay smooth and seated or stand briefly.' },
+          { type: 'steady', duration: 240, power: 0.64, label: `Hill ${set}: Descent`, message: 'Spin smoothly on the false flat and take a sip.' },
+        ],
+        180,
+        0.60,
+        'Valley Cruise'
+      ),
+      { type: 'steady', duration: 240, power: 0.65, label: 'Closing Flats' },
+      { type: 'cooldown', duration: 360, powerLow: 0.60, powerHigh: 0.44, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-endurance-120',
     name: 'Century Builder 120',
     category: 'Endurance',
@@ -282,10 +440,46 @@ export const BUILTIN_WORKOUTS = [
       { type: 'cooldown', duration: 420, powerLow: 0.60, powerHigh: 0.44, label: 'Cooldown', message: 'Huge 2-hour base ride complete!' },
     ],
   },
+  {
+    id: 'builtin-endurance-150',
+    name: 'Epic Base 150',
+    category: 'Endurance',
+    level: 8.5,
+    author: 'VeloForge',
+    description: '2.5-hour ultra-endurance foundation ride at 66–72% FTP with three 8-minute low-tempo climbs at 78% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.46, powerHigh: 0.65, label: 'Warmup', message: 'Long-distance day — aim for 60–90g carbs per hour!' },
+      { type: 'steady', duration: 1500, power: 0.67, label: 'Base Block 1' },
+      { type: 'steady', duration: 480, power: 0.78, label: 'Tempo Climb 1/3', message: 'Smooth 8-minute aerobic climb at 78% FTP.' },
+      { type: 'steady', duration: 1500, power: 0.66, label: 'Base Block 2', message: 'Stand every 10–15 minutes to keep saddle comfort high.' },
+      { type: 'steady', duration: 480, power: 0.78, label: 'Tempo Climb 2/3', message: 'Past halfway — stay nourished and hydrated!' },
+      { type: 'steady', duration: 1500, power: 0.69, label: 'Base Block 3' },
+      { type: 'steady', duration: 480, power: 0.78, label: 'Tempo Climb 3/3', message: 'Final 8-min climb — steady form and rhythm.' },
+      { type: 'steady', duration: 1500, power: 0.67, label: 'Base Block 4' },
+      { type: 'steady', duration: 600, power: 0.72, label: 'Strong Finish', message: 'Last 10 minutes of work — finish tall and composed!' },
+      { type: 'cooldown', duration: 480, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown', message: 'Massive 2.5-hour base ride in the bank!' },
+    ],
+  },
 
   // ==========================================================================
-  // 3. TEMPO (6 Workouts)
+  // 3. TEMPO (12 Workouts — Zone 3)
   // ==========================================================================
+  {
+    id: 'builtin-tempo-express-30',
+    name: 'Tempo Express 30',
+    category: 'Tempo',
+    level: 2.2,
+    author: 'VeloForge',
+    description: 'Time-crunched 30-minute Zone 3 hit: 2 x 9 min at 82% FTP with 2 min easy recovery.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 240, powerLow: 0.45, powerHigh: 0.72, label: 'Quick Warmup' },
+      { type: 'steady', duration: 60, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 2, onDuration: 540, onPower: 0.82, offDuration: 120, offPower: 0.55, label: 'Tempo 9m', message: 'Crisp, purposeful Zone 3 pressure — hold 88–92 rpm.' },
+      { type: 'cooldown', duration: 180, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
   {
     id: 'builtin-tempo-intro-45',
     name: 'Tempo Intro 45',
@@ -302,6 +496,28 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-tempo-bursts-45',
+    name: 'Tempo Surges 45',
+    category: 'Tempo',
+    level: 3.5,
+    author: 'VeloForge',
+    description: '45-minute fast group-ride prep: 2 x 12 min at 80% FTP with a snappy 15s @ 118% surge every 3 minutes.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.74, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        2,
+        (set) => burstBlock(4, 165, 0.80, 15, 1.18, `Tempo Surge ${set}`, 'Settle into Zone 3, then accelerate sharply for each 15s surge!'),
+        240,
+        0.55,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 240, power: 0.60, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 300, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-tempo-rolling-60',
     name: 'Rolling Tempo 60',
     category: 'Tempo',
@@ -314,6 +530,32 @@ export const BUILTIN_WORKOUTS = [
       { type: 'steady', duration: 120, power: 0.55, label: 'Pre-Set Spin' },
       { type: 'intervals', repeat: 3, onDuration: 720, onPower: 0.82, offDuration: 240, offPower: 0.55, label: 'Tempo 12m', message: 'Stay aero and keep breathing deep and rhythmic.' },
       { type: 'cooldown', duration: 240, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-tempo-escalator-60',
+    name: 'Tempo Escalator 60',
+    category: 'Tempo',
+    level: 4.6,
+    author: 'VeloForge',
+    description: '60-minute progressive Zone 3 ladder: 3 x 12 min sets stepping smoothly from 78% → 82% → 86% FTP every 4 minutes.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.74, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        3,
+        (set) => [
+          { type: 'steady', duration: 240, power: 0.78, label: `Set ${set}: Low Tempo (78%)`, message: 'Settle in cleanly on the first step.' },
+          { type: 'steady', duration: 240, power: 0.82, label: `Set ${set}: Mid Tempo (82%)` },
+          { type: 'steady', duration: 240, power: 0.86, label: `Set ${set}: High Tempo (86%)`, message: 'Firm pressure at upper Zone 3 — hold cadence steady!' },
+        ],
+        240,
+        0.55,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 180, power: 0.58, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 300, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
     ],
   },
   {
@@ -370,6 +612,51 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-tempo-kicks-60',
+    name: 'Tempo + Threshold Kicks 60',
+    category: 'Tempo',
+    level: 5.8,
+    author: 'VeloForge',
+    description: '60-minute climbing-tempo workout: 3 x 13 min blocks combining 4 min @ 82% Tempo with 1 min @ 100% FTP kicks.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.75, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        3,
+        (set) => [
+          { type: 'steady', duration: 240, power: 0.82, label: `Set ${set}: Tempo Base`, message: 'Lock into Tempo rhythm before the first FTP kick.' },
+          { type: 'steady', duration: 60, power: 1.00, label: `Set ${set}: Threshold Kick 1`, message: 'Smooth 1-min push right to FTP!' },
+          { type: 'steady', duration: 240, power: 0.82, label: `Set ${set}: Tempo Cruise`, message: 'Recover while still holding firm Zone 3 power.' },
+          { type: 'steady', duration: 60, power: 1.00, label: `Set ${set}: Threshold Kick 2`, message: 'Second 1-min FTP lift — stay tall and strong!' },
+          { type: 'steady', duration: 180, power: 0.82, label: `Set ${set}: Tempo Finish` },
+        ],
+        240,
+        0.55,
+        'Set Recovery'
+      ),
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-tempo-endurance-75',
+    name: 'Tempo + Endurance Finish 75',
+    category: 'Tempo',
+    level: 6.2,
+    author: 'VeloForge',
+    description: '75-minute stamina session: 2 x 20 min at 82% FTP followed by a steady 18-minute Zone 2 aerobic finish at 68% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.74, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'steady', duration: 1200, power: 0.82, label: 'Tempo 20m (1/2)', message: 'Dial in steady aero posture and consistent 88–92 rpm.' },
+      { type: 'steady', duration: 300, power: 0.55, label: 'Recovery Valley', message: 'Hydrate and reset for the second 20-minute block.' },
+      { type: 'steady', duration: 1200, power: 0.82, label: 'Tempo 20m (2/2)' },
+      { type: 'steady', duration: 1080, power: 0.68, label: 'Zone 2 Stamina Finish', message: 'Settle into Zone 2 on tired legs to lock in aerobic durability.' },
+      { type: 'cooldown', duration: 240, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-tempo-marathon-75',
     name: 'Tempo Marathon 75',
     category: 'Tempo',
@@ -384,9 +671,27 @@ export const BUILTIN_WORKOUTS = [
       { type: 'cooldown', duration: 180, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
     ],
   },
+  {
+    id: 'builtin-tempo-2x30-90',
+    name: 'Fondo Tempo 2x30 (90m)',
+    category: 'Tempo',
+    level: 7.6,
+    author: 'VeloForge',
+    description: '90-minute marathon Zone 3 builder: 2 x 30 min sustained Tempo blocks at 82% FTP with 8 min recovery between efforts.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.45, powerHigh: 0.74, label: 'Warmup', message: 'Fuel well for 60 minutes of sustained Tempo work.' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Pre-Set Spin' },
+      { type: 'steady', duration: 1800, power: 0.82, label: 'Tempo 30m (1/2)', message: 'Settle into an all-day climbing rhythm — take carbs every 15 min.' },
+      { type: 'steady', duration: 480, power: 0.55, label: 'Recovery Valley', message: '8 minutes easy to top off fluids and shake out the legs.' },
+      { type: 'steady', duration: 1800, power: 0.82, label: 'Tempo 30m (2/2)', message: 'Stay calm and rhythmic through the final 30 minutes!' },
+      { type: 'steady', duration: 300, power: 0.62, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
 
   // ==========================================================================
-  // 4. SWEET SPOT (9 Workouts)
+  // 4. SWEET SPOT (15 Workouts — Upper Z3 / Lower Z4)
   // ==========================================================================
   {
     id: 'builtin-sweet-spot-30',
@@ -434,6 +739,28 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-sweet-spot-bursts-45',
+    name: 'Sweet Spot Bursts 45',
+    category: 'Sweet Spot',
+    level: 4.1,
+    author: 'VeloForge',
+    description: '45-minute punchy Sweet Spot session: 2 x 12 min at 88% FTP with 15s @ 122% surges every 3 minutes.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.78, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        2,
+        (set) => burstBlock(4, 165, 0.88, 15, 1.22, `SS Burst ${set}`, 'Hold crisp 88% Sweet Spot, then attack each 15s surge and settle right back in!'),
+        240,
+        0.55,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 240, power: 0.60, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 300, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-sweet-spot-3x12',
     name: 'Sweet Spot 3x12',
     category: 'Sweet Spot',
@@ -461,6 +788,26 @@ export const BUILTIN_WORKOUTS = [
       { type: 'steady', duration: 60, power: 0.55, label: 'Easy Spin' },
       { type: 'intervals', repeat: 4, onDuration: 600, onPower: 0.90, offDuration: 180, offPower: 0.55, label: 'Sweet Spot 10m', message: 'Four solid 10-min blocks — pace your breathing early.' },
       { type: 'cooldown', duration: 180, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sweet-spot-progression-60',
+    name: 'Sweet Spot Progression 60',
+    category: 'Sweet Spot',
+    level: 5.4,
+    author: 'VeloForge',
+    description: '60-minute escalating Sweet Spot workout: 3 x 12 min stepping upward from 88% → 90% → 93% FTP across the session.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'steady', duration: 720, power: 0.88, label: 'Block 1: 88% FTP', message: 'Controlled opening block — keep breathing smooth.' },
+      { type: 'steady', duration: 240, power: 0.55, label: 'Recovery 1/2' },
+      { type: 'steady', duration: 720, power: 0.90, label: 'Block 2: 90% FTP', message: 'Nudge intensity up slightly — stay light on the bars.' },
+      { type: 'steady', duration: 240, power: 0.55, label: 'Recovery 2/2' },
+      { type: 'steady', duration: 720, power: 0.93, label: 'Block 3: 93% FTP', message: 'Top of Sweet Spot — hold strong form to the finish!' },
+      { type: 'steady', duration: 180, power: 0.58, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
     ],
   },
   {
@@ -502,6 +849,30 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-sweet-spot-over-unders-60',
+    name: 'Sweet Spot Over-Unders 60',
+    category: 'Sweet Spot',
+    level: 6.2,
+    author: 'VeloForge',
+    description: '60-minute gentle lactate-control builder: 3 x 12 min sets alternating 3 min @ 88% and 1 min @ 96% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.78, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        3,
+        (set) => [
+          { type: 'intervals', repeat: 3, onDuration: 180, onPower: 0.88, offDuration: 60, offPower: 0.96, label: `SS O/U Set ${set}`, message: 'Steady 88% base, then step smoothly up to 96% sub-threshold for 1 minute!' },
+        ],
+        240,
+        0.55,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 180, power: 0.58, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-sweet-spot-3x15',
     name: 'Sweet Spot 3x15',
     category: 'Sweet Spot',
@@ -513,6 +884,39 @@ export const BUILTIN_WORKOUTS = [
       { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
       { type: 'steady', duration: 180, power: 0.55, label: 'Easy Spin' },
       { type: 'intervals', repeat: 3, onDuration: 900, onPower: 0.90, offDuration: 300, offPower: 0.55, label: 'Sweet Spot 15m', message: 'Long sustained climbing rhythm — fuel during each recovery.' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sweet-spot-4x12-75',
+    name: 'Sweet Spot 4x12 (75m)',
+    category: 'Sweet Spot',
+    level: 7.1,
+    author: 'VeloForge',
+    description: '48 minutes of total Sweet Spot in 75 minutes: 4 x 12 min at 90% FTP with crisp 3.5 min recovery valleys.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 4, onDuration: 720, onPower: 0.90, offDuration: 210, offPower: 0.55, label: 'Sweet Spot 12m', message: 'Four consistent 12-min blocks — hydrate in every recovery valley.' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sweet-spot-endurance-90',
+    name: 'Sweet Spot + Base Finish 90',
+    category: 'Sweet Spot',
+    level: 7.5,
+    author: 'VeloForge',
+    description: '90-minute fatigue-resistance classic: 2 x 20 min at 90% FTP followed by 30 minutes of steady Zone 2 aerobic volume at 70% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Pre-Set Spin' },
+      { type: 'steady', duration: 1200, power: 0.90, label: 'Sweet Spot 20m (1/2)', message: 'Settle in early and keep cadence 88–92 rpm.' },
+      { type: 'steady', duration: 300, power: 0.55, label: 'Recovery Valley' },
+      { type: 'steady', duration: 1200, power: 0.90, label: 'Sweet Spot 20m (2/2)', message: 'Strong second 20-min block before the Zone 2 durability cruise.' },
+      { type: 'steady', duration: 1800, power: 0.70, label: 'Zone 2 Durability 30m', message: 'Ride smoothly at 70% FTP on pre-fatigued legs — keep fueling!' },
       { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
     ],
   },
@@ -531,10 +935,44 @@ export const BUILTIN_WORKOUTS = [
       { type: 'cooldown', duration: 240, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown', message: 'Monster 3x20 Sweet Spot complete!' },
     ],
   },
+  {
+    id: 'builtin-sweet-spot-120',
+    name: 'Gran Fondo Sweet Spot 120',
+    category: 'Sweet Spot',
+    level: 8.8,
+    author: 'VeloForge',
+    description: '2-hour flagship climbing & fondo builder: 4 x 18 min at 89% FTP (72 min in zone) plus closing Zone 2 endurance.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.46, powerHigh: 0.76, label: 'Warmup', message: 'Big 2-hour Sweet Spot session — keep two bottles and carbs ready.' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 4, onDuration: 1080, onPower: 0.89, offDuration: 300, offPower: 0.58, label: 'Sweet Spot 18m', message: 'Long steady climbing rhythm — fuel during every 5-min recovery.' },
+      { type: 'steady', duration: 660, power: 0.68, label: 'Zone 2 Closing Cruise', message: 'Final 11 minutes of aerobic volume — stay smooth!' },
+      { type: 'cooldown', duration: 360, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown', message: 'Epic 2-hour Gran Fondo Sweet Spot complete!' },
+    ],
+  },
 
   // ==========================================================================
-  // 5. THRESHOLD & OVER-UNDERS (9 Workouts)
+  // 5. THRESHOLD & OVER-UNDERS (15 Workouts — Zone 4)
   // ==========================================================================
+  {
+    id: 'builtin-threshold-express-30',
+    name: 'Threshold Express 30',
+    category: 'Threshold',
+    level: 3.0,
+    author: 'VeloForge',
+    description: 'Focused 30-minute lunch-break FTP hit: 2 x 8 min at 97% FTP with 3 min recovery.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 240, powerLow: 0.45, powerHigh: 0.78, label: 'Quick Warmup' },
+      { type: 'steady', duration: 60, power: 0.55, label: 'Easy Spin' },
+      { type: 'steady', duration: 480, power: 0.97, label: 'Threshold 8m (1/2)', message: 'Dial in smooth 90–95 rpm right below FTP.' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Recovery' },
+      { type: 'steady', duration: 480, power: 0.97, label: 'Threshold 8m (2/2)', message: 'Stay composed and finish strong!' },
+      { type: 'steady', duration: 120, power: 0.58, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 240, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
   {
     id: 'builtin-threshold-intro-45',
     name: 'Threshold Intro 45',
@@ -572,6 +1010,25 @@ export const BUILTIN_WORKOUTS = [
       ),
       { type: 'steady', duration: 420, power: 0.58, label: 'Aerobic Flush' },
       { type: 'cooldown', duration: 300, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-threshold-descending-45',
+    name: 'Descending Threshold 45',
+    category: 'Threshold',
+    level: 4.4,
+    author: 'VeloForge',
+    description: '45-minute progressive FTP ladder getting shorter and harder: 12 min @ 96% → 8 min @ 99% → 5 min @ 103% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.80, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'steady', duration: 720, power: 0.96, label: 'Step 1: 12m @ 96%', message: 'Longest block first — settle into calm, controlled breathing.' },
+      { type: 'steady', duration: 240, power: 0.55, label: 'Recovery 1/2' },
+      { type: 'steady', duration: 480, power: 0.99, label: 'Step 2: 8m @ 99%', message: 'Right at FTP — hold steady 90–95 rpm.' },
+      { type: 'steady', duration: 240, power: 0.55, label: 'Recovery 2/2' },
+      { type: 'steady', duration: 300, power: 1.03, label: 'Step 3: 5m @ 103%', message: 'Final 5 minutes slightly above FTP — empty the tank!' },
+      { type: 'cooldown', duration: 240, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
     ],
   },
   {
@@ -691,6 +1148,30 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-over-unders-crisscross-60',
+    name: 'Criss-Cross Over-Unders 60',
+    category: 'Threshold',
+    level: 6.9,
+    author: 'VeloForge',
+    description: '60-minute sustained lactate-shuttling workout: 3 x 12 min blocks oscillating 2 min @ 92% and 2 min @ 105% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.80, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        3,
+        (set) => [
+          { type: 'intervals', repeat: 3, onDuration: 120, onPower: 0.92, offDuration: 120, offPower: 1.05, label: `Criss-Cross Set ${set}`, message: 'Two full minutes over FTP at 105%, then clear lactate actively at 92%!' },
+        ],
+        240,
+        0.52,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 180, power: 0.58, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 300, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-threshold-2x20',
     name: 'Classic FTP 2x20',
     category: 'Threshold',
@@ -707,10 +1188,84 @@ export const BUILTIN_WORKOUTS = [
       { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.40, label: 'Cooldown', message: 'Elite 2x20 FTP session in the books!' },
     ],
   },
+  {
+    id: 'builtin-threshold-3x15-75',
+    name: 'Threshold 3x15 (75m)',
+    category: 'Threshold',
+    level: 7.8,
+    author: 'VeloForge',
+    description: '75-minute climbing & time-trial powerhouse: 3 x 15 min at 98% FTP (45 min at threshold) with 5 min recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.80, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 3, onDuration: 900, onPower: 0.98, offDuration: 300, offPower: 0.52, label: 'Threshold 15m', message: '45 total minutes at threshold — lock into steady form and fuel during recoveries.' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-over-unders-4x10-75',
+    name: 'Endurance Over-Unders 75',
+    category: 'Threshold',
+    level: 8.2,
+    author: 'VeloForge',
+    description: '75-minute race-toughness builder: 4 x 10 min over-under sets alternating 2 min @ 94% and 1 min @ 106% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.80, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        4,
+        (set) => [
+          { type: 'intervals', repeat: 3, onDuration: 120, onPower: 0.94, offDuration: 60, offPower: 1.06, label: `O/U Set ${set}`, message: 'Four big sets today — stay smooth over FTP and breathe deeply on the unders.' },
+          { type: 'steady', duration: 60, power: 0.94, label: `Set ${set} Finish` },
+        ],
+        240,
+        0.52,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 420, power: 0.62, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-threshold-stamina-90',
+    name: 'Threshold Stamina 90',
+    category: 'Threshold',
+    level: 8.8,
+    author: 'VeloForge',
+    description: '90-minute stage-race endurance test: 2 x 20 min at 98% FTP followed by 25 minutes of steady Zone 2 aerobic volume at 68% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.45, powerHigh: 0.80, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Pre-Set Spin' },
+      { type: 'steady', duration: 1200, power: 0.98, label: 'Threshold 20m (1/2)', message: 'Steady threshold pace — conserve mental energy for the full 90 minutes.' },
+      { type: 'steady', duration: 360, power: 0.52, label: 'Recovery Valley', message: 'Take carbs and fluids before block #2.' },
+      { type: 'steady', duration: 1200, power: 0.98, label: 'Threshold 20m (2/2)', message: 'Hold strong posture through the second 20-minute threshold block!' },
+      { type: 'steady', duration: 180, power: 0.55, label: 'Transition Spin' },
+      { type: 'steady', duration: 1500, power: 0.68, label: 'Zone 2 Durability 25m', message: 'Steady aerobic base on tired legs — huge endurance stimulus.' },
+      { type: 'cooldown', duration: 300, powerLow: 0.60, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
 
   // ==========================================================================
-  // 6. VO2 MAX (7 Workouts)
+  // 6. VO2 MAX (13 Workouts — Zone 5)
   // ==========================================================================
+  {
+    id: 'builtin-vo2-express-30',
+    name: 'VO2 Express 30',
+    category: 'VO2 Max',
+    level: 3.2,
+    author: 'VeloForge',
+    description: 'Time-crunched 30-minute aerobic ceiling booster: 5 x 2 min at 116% FTP with 2 min easy recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 240, powerLow: 0.45, powerHigh: 0.78, label: 'Quick Warmup' },
+      { type: 'intervals', repeat: 1, onDuration: 30, onPower: 1.10, offDuration: 60, offPower: 0.55, label: 'Opener' },
+      { type: 'intervals', repeat: 5, onDuration: 120, onPower: 1.16, offDuration: 120, offPower: 0.52, label: 'VO2 2m', message: 'High cadence 95+ rpm — punch hard for 2 minutes!' },
+      { type: 'cooldown', duration: 270, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
   {
     id: 'builtin-vo2-30-15-45',
     name: 'VO2 Micro 30/15s 45',
@@ -736,6 +1291,23 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-vo2-4x3-45',
+    name: 'VO2 Max 4x3 (45m)',
+    category: 'VO2 Max',
+    level: 4.2,
+    author: 'VeloForge',
+    description: 'Compact 45-minute classic VO2 builder: 4 x 3 min at 115% FTP with equal 3 min recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 30, onPower: 1.10, offDuration: 60, offPower: 0.55, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 4, onDuration: 180, onPower: 1.15, offDuration: 180, offPower: 0.50, label: 'VO2 3m', message: 'Keep cadence brisk (95+ rpm) and breathe deep from the belly.' },
+      { type: 'steady', duration: 300, power: 0.60, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 300, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-vo2-5x3',
     name: 'VO2 5x3 Classic 60',
     category: 'VO2 Max',
@@ -750,6 +1322,31 @@ export const BUILTIN_WORKOUTS = [
       { type: 'intervals', repeat: 5, onDuration: 180, onPower: 1.16, offDuration: 180, offPower: 0.50, label: 'VO2 3m', message: 'High cadence 95+ rpm — breathe deep and stay tall in the saddle!' },
       { type: 'steady', duration: 600, power: 0.60, label: 'Aerobic Flush' },
       { type: 'cooldown', duration: 420, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-vo2-billat-60',
+    name: 'Billat 30/30 VO2 60',
+    category: 'VO2 Max',
+    level: 5.2,
+    author: 'VeloForge',
+    description: 'Proven 60-minute Véronique Billat protocol: 3 sets of 10 x (30s @ 118% / 30s @ 60%) to maximize time above 90% VO2 max.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 30, onPower: 1.12, offDuration: 60, offPower: 0.55, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      ...repeatSets(
+        3,
+        (set) => [
+          { type: 'intervals', repeat: 10, onDuration: 30, onPower: 1.18, offDuration: 30, offPower: 0.60, label: `Billat Set ${set}`, message: 'Float at 60% during the off-intervals so oxygen uptake stays high!' },
+        ],
+        240,
+        0.50,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 240, power: 0.60, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
     ],
   },
   {
@@ -790,6 +1387,36 @@ export const BUILTIN_WORKOUTS = [
         'Set Recovery'
       ),
       { type: 'cooldown', duration: 840, powerLow: 0.60, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-vo2-pyramid-60',
+    name: 'VO2 Pyramid 60',
+    category: 'VO2 Max',
+    level: 6.1,
+    author: 'VeloForge',
+    description: 'Mentally engaging 60-minute VO2 Max pyramid: 1–2–3–4–3–2–1 min at 114–120% FTP with equal work-to-rest recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 30, onPower: 1.12, offDuration: 60, offPower: 0.55, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'steady', duration: 60, power: 1.20, label: 'Pyramid 1m (Up)', message: 'Crisp opening minute @ 120% FTP.' },
+      { type: 'steady', duration: 60, power: 0.52, label: 'Recovery 1m' },
+      { type: 'steady', duration: 120, power: 1.18, label: 'Pyramid 2m (Up)' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Recovery 2m' },
+      { type: 'steady', duration: 180, power: 1.16, label: 'Pyramid 3m (Up)', message: 'High cadence — keep breathing rhythmic!' },
+      { type: 'steady', duration: 180, power: 0.50, label: 'Recovery 3m' },
+      { type: 'steady', duration: 240, power: 1.14, label: 'Pyramid Peak 4m', message: 'Summit of the pyramid — 4 full minutes @ 114% FTP!' },
+      { type: 'steady', duration: 240, power: 0.50, label: 'Recovery 4m' },
+      { type: 'steady', duration: 180, power: 1.16, label: 'Pyramid 3m (Down)', message: 'Heading downhill now — stay locked in!' },
+      { type: 'steady', duration: 180, power: 0.50, label: 'Recovery 3m' },
+      { type: 'steady', duration: 120, power: 1.18, label: 'Pyramid 2m (Down)' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Recovery 2m' },
+      { type: 'steady', duration: 60, power: 1.20, label: 'Pyramid 1m Finish', message: 'Final minute — drive it all the way to the line!' },
+      { type: 'steady', duration: 60, power: 0.52, label: 'Recovery 1m' },
+      { type: 'steady', duration: 600, power: 0.62, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
     ],
   },
   {
@@ -843,6 +1470,23 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-vo2-endurance-75',
+    name: 'VO2 + Aerobic Base 75',
+    category: 'VO2 Max',
+    level: 7.2,
+    author: 'VeloForge',
+    description: '75-minute hybrid builder: 5 x 3 min at 116% FTP followed by 25 minutes of steady Zone 2 aerobic base riding at 68% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.80, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 30, onPower: 1.12, offDuration: 60, offPower: 0.55, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 5, onDuration: 180, onPower: 1.16, offDuration: 180, offPower: 0.50, label: 'VO2 3m', message: 'Five strong 3-min VO2 efforts at 95+ rpm.' },
+      { type: 'steady', duration: 1500, power: 0.68, label: 'Zone 2 Aerobic Base 25m', message: 'Great work! Now bank 25 minutes of steady Zone 2 aerobic endurance.' },
+      { type: 'cooldown', duration: 480, powerLow: 0.60, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-vo2-5x4',
     name: 'VO2 Max 5x4',
     category: 'VO2 Max',
@@ -858,10 +1502,44 @@ export const BUILTIN_WORKOUTS = [
       { type: 'cooldown', duration: 480, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown', message: 'Huge 5x4 VO2 Max session conquered!' },
     ],
   },
+  {
+    id: 'builtin-vo2-4x5-60',
+    name: 'VO2 Max 4x5 Benchmark 60',
+    category: 'VO2 Max',
+    level: 8.4,
+    author: 'VeloForge',
+    description: 'Elite 60-minute aerobic ceiling benchmark: 4 x 5 min at 114% FTP (20 min total VO2 work) with 4 min recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.80, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 30, onPower: 1.14, offDuration: 60, offPower: 0.55, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 4, onDuration: 300, onPower: 1.14, offDuration: 240, offPower: 0.50, label: 'VO2 5m', message: 'Five full minutes per rep — keep cadence high and stay mentally locked in!' },
+      { type: 'steady', duration: 360, power: 0.60, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown', message: 'Monster 4x5 VO2 Max benchmark complete!' },
+    ],
+  },
 
   // ==========================================================================
-  // 7. ANAEROBIC (4 Workouts)
+  // 7. ANAEROBIC (11 Workouts — Zone 6)
   // ==========================================================================
+  {
+    id: 'builtin-anaerobic-express-30',
+    name: 'Anaerobic Express 30',
+    category: 'Anaerobic',
+    level: 3.4,
+    author: 'VeloForge',
+    description: 'Punchy 30-minute Zone 6 capacity hit: 6 x 45s at 132% FTP with 90s easy recovery spins.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 300, powerLow: 0.45, powerHigh: 0.76, label: 'Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 15, onPower: 1.25, offDuration: 45, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 6, onDuration: 45, onPower: 1.32, offDuration: 90, offPower: 0.50, label: 'Anaerobic 45s', message: 'Attack hard and hold high cadence through all 45 seconds!' },
+      { type: 'steady', duration: 210, power: 0.58, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 240, powerLow: 0.56, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
   {
     id: 'builtin-hiit-30-30',
     name: '30/30 Micro-Intervals',
@@ -876,6 +1554,47 @@ export const BUILTIN_WORKOUTS = [
       { type: 'steady', duration: 300, power: 0.52, label: 'Set Recovery' },
       { type: 'intervals', repeat: 8, onDuration: 30, onPower: 1.25, offDuration: 30, offPower: 0.55, label: '30/30 Set 2', message: 'Hold form through the final set!' },
       { type: 'cooldown', duration: 300, powerLow: 0.55, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-anaerobic-45-45-45',
+    name: '45/45 Micro-Surges 45',
+    category: 'Anaerobic',
+    level: 4.6,
+    author: 'VeloForge',
+    description: '45-minute criterium repeatability workout: 2 sets of 8 x (45s @ 128% / 45s @ 52%) with 5 min between sets.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 20, onPower: 1.25, offDuration: 40, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      ...repeatSets(
+        2,
+        (set) => [
+          { type: 'intervals', repeat: 8, onDuration: 45, onPower: 1.28, offDuration: 45, offPower: 0.52, label: `45/45 Set ${set}`, message: 'Drive smoothly at 128% for 45s, then spin light and breathe deep for 45s!' },
+        ],
+        300,
+        0.50,
+        'Set Recovery'
+      ),
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-anaerobic-hill-punches-45',
+    name: 'Punchy Climbs 45',
+    category: 'Anaerobic',
+    level: 5.0,
+    author: 'VeloForge',
+    description: '45-minute short-hill & CX power builder: 8 x 1 min at 130% FTP with 2 min full recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 20, onPower: 1.25, offDuration: 40, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 8, onDuration: 60, onPower: 1.30, offDuration: 120, offPower: 0.50, label: 'Hill Punch 1m', message: 'Power over the crest for 60s — alternate seated and out-of-saddle!' },
+      { type: 'steady', duration: 300, power: 0.60, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
     ],
   },
   {
@@ -927,6 +1646,31 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-anaerobic-crit-chaos-60',
+    name: 'Criterium Chaos 60',
+    category: 'Anaerobic',
+    level: 6.4,
+    author: 'VeloForge',
+    description: '60-minute corner-sprint & bridge simulator: 3 sets of 6 x (20s @ 145% corner surge straight into 70s @ 95% pace hold).',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 20, onPower: 1.25, offDuration: 70, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      ...repeatSets(
+        3,
+        (set) => [
+          { type: 'intervals', repeat: 6, onDuration: 20, onPower: 1.45, offDuration: 70, offPower: 0.95, label: `Crit Set ${set}`, message: 'Explode out of each corner at 145%, then hold the wheel at 95% FTP!' },
+        ],
+        300,
+        0.50,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 300, power: 0.62, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
     id: 'builtin-anaerobic-ladders-60',
     name: 'Race Attack Ladders 60',
     category: 'Anaerobic',
@@ -956,9 +1700,216 @@ export const BUILTIN_WORKOUTS = [
       { type: 'cooldown', duration: 420, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
     ],
   },
+  {
+    id: 'builtin-anaerobic-breakaway-60',
+    name: 'Breakaway & Chase 60',
+    category: 'Anaerobic',
+    level: 7.0,
+    author: 'VeloForge',
+    description: '60-minute race attack simulation: 6 x (30s @ 145% launch straight into 90s @ 105% breakaway settle) with 3 min recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.80, label: 'Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 20, onPower: 1.25, offDuration: 70, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      ...repeatSets(
+        6,
+        (set) => [
+          { type: 'steady', duration: 30, power: 1.45, label: `Attack ${set}/6: Launch`, message: 'Jump hard at 145% to open a gap!' },
+          { type: 'steady', duration: 90, power: 1.05, label: `Attack ${set}/6: Hold Gap`, message: 'Get aero and drive 105% FTP to make the break stick!' },
+        ],
+        180,
+        0.50,
+        'Recovery'
+      ),
+      { type: 'steady', duration: 840, power: 0.65, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 420, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-anaerobic-2min-60',
+    name: 'Anaerobic 2-Min Killers 60',
+    category: 'Anaerobic',
+    level: 7.8,
+    author: 'VeloForge',
+    description: '60-minute high-level anaerobic capacity benchmark: 5 x 2 min at 126% FTP with full 4 min recovery spins between efforts.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.80, label: 'Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 20, onPower: 1.25, offDuration: 70, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 5, onDuration: 120, onPower: 1.26, offDuration: 240, offPower: 0.50, label: 'Anaerobic 2m', message: 'Deep 2-min anaerobic push — stay high-cadence and use every second of the 4 min valley!' },
+      { type: 'steady', duration: 660, power: 0.62, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 420, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-anaerobic-stamina-75',
+    name: 'Anaerobic + Endurance Stamina 75',
+    category: 'Anaerobic',
+    level: 8.2,
+    author: 'VeloForge',
+    description: '75-minute road-race conditioning: 2 sets of 5 x (45s @ 135% / 90s @ 52%) followed by 30 minutes of steady Zone 2 endurance.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.78, label: 'Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 20, onPower: 1.25, offDuration: 70, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      ...repeatSets(
+        2,
+        (set) => [
+          { type: 'intervals', repeat: 5, onDuration: 45, onPower: 1.35, offDuration: 90, offPower: 0.52, label: `Z6 Repeat Set ${set}`, message: 'Sharp 45s anaerobic surges with controlled recoveries.' },
+        ],
+        300,
+        0.50,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 1770, power: 0.68, label: 'Zone 2 Stamina 30m', message: 'Settle into Zone 2 endurance on fatigued legs — keep fueling!' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
 
   // ==========================================================================
-  // 8. TEST (2 Workouts)
+  // 8. SPRINT / NEUROMUSCULAR (7 Workouts — Zone 7)
+  // ==========================================================================
+  {
+    id: 'builtin-sprint-snap-30',
+    name: 'Neuromuscular Snap 30',
+    category: 'Sprint',
+    level: 3.0,
+    author: 'VeloForge',
+    description: 'Fast 30-minute Zone 7 neuromuscular primer: 6 x 12s crisp sprints at 165% FTP with full 2m48s recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.75, label: 'Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 6, onDuration: 12, onPower: 1.65, offDuration: 168, offPower: 0.52, label: 'Z7 Snap 12s', message: 'Spin up cadence before the interval hits and explode cleanly for 12s!' },
+      { type: 'cooldown', duration: 240, powerLow: 0.56, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sprint-standing-starts-45',
+    name: 'Standing Starts 45',
+    category: 'Sprint',
+    level: 4.2,
+    author: 'VeloForge',
+    description: '45-minute peak-torque acceleration drill: 8 x 15s maximal accelerations at 175% FTP with full 3 min recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.76, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 15, onPower: 1.30, offDuration: 75, offPower: 0.52, label: 'Sprint Primers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 8, onDuration: 15, onPower: 1.75, offDuration: 180, offPower: 0.50, label: 'Standing Start 15s', message: 'Drive out of the saddle with maximal force for 15s, then spin super easy for 3 full minutes!' },
+      { type: 'steady', duration: 120, power: 0.58, label: 'Flush Spin' },
+      { type: 'cooldown', duration: 300, powerLow: 0.56, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sprint-micro-bursts-45',
+    name: 'Sprint Micro-Bursts 45',
+    category: 'Sprint',
+    level: 4.8,
+    author: 'VeloForge',
+    description: '45-minute explosive repeatability session: 3 sets of 6 x (15s @ 165% / 45s @ 55%) with 4 min recoveries between sets.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.45, powerHigh: 0.76, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 15, onPower: 1.30, offDuration: 75, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      ...repeatSets(
+        3,
+        (set) => [
+          { type: 'intervals', repeat: 6, onDuration: 15, onPower: 1.65, offDuration: 45, offPower: 0.55, label: `Sprint Burst Set ${set}`, message: 'Snap straight up to 165% for 15s, then spin light and reset for the next jump!' },
+        ],
+        240,
+        0.50,
+        'Set Recovery'
+      ),
+      { type: 'steady', duration: 180, power: 0.58, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 300, powerLow: 0.56, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sprint-endurance-60',
+    name: 'Endurance + Z7 Sprints 60',
+    category: 'Sprint',
+    level: 5.2,
+    author: 'VeloForge',
+    description: '60-minute polarized speed-endurance ride: steady Zone 2 base at 68% FTP punctuated by 8 x 12s Zone 7 sprints at 175% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 360, powerLow: 0.46, powerHigh: 0.68, label: 'Warmup' },
+      { type: 'steady', duration: 180, power: 0.68, label: 'Zone 2 Base' },
+      ...burstBlock(8, 288, 0.68, 12, 1.75, 'Z2 + Sprint', 'Stay completely relaxed in Zone 2, then unleash a sharp 12s Zone 7 sprint every 5 minutes!'),
+      { type: 'steady', duration: 360, power: 0.66, label: 'Aerobic Finish' },
+      { type: 'cooldown', duration: 300, powerLow: 0.58, powerHigh: 0.42, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sprint-leadout-60',
+    name: 'Lead-Out & Kick 60',
+    category: 'Sprint',
+    level: 5.6,
+    author: 'VeloForge',
+    description: '60-minute bunch-sprint simulator: 6 x (45s @ 122% high-speed lead-out straight into a 15s @ 180% finishing kick) with 4 min recoveries.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 15, onPower: 1.35, offDuration: 75, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      ...repeatSets(
+        6,
+        (set) => [
+          { type: 'steady', duration: 45, power: 1.22, label: `Sprint ${set}/6: Lead-Out`, message: 'High-speed 45s lead-out at 100+ rpm — stay aero in the drops!' },
+          { type: 'steady', duration: 15, power: 1.80, label: `Sprint ${set}/6: Finish Kick`, message: 'Jump off the wheel! Full 15s sprint to the line!' },
+        ],
+        240,
+        0.50,
+        'Full Recovery'
+      ),
+      { type: 'steady', duration: 900, power: 0.65, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sprint-kilo-60',
+    name: 'Track Kilo Sprints 60',
+    category: 'Sprint',
+    level: 6.4,
+    author: 'VeloForge',
+    description: '60-minute high-power sprint endurance: 8 x 20s maximal efforts at 170% FTP with full 3m40s recoveries for neuromuscular repeatability.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.45, powerHigh: 0.78, label: 'Progressive Warmup' },
+      { type: 'intervals', repeat: 2, onDuration: 15, onPower: 1.35, offDuration: 75, offPower: 0.52, label: 'Openers' },
+      { type: 'steady', duration: 120, power: 0.52, label: 'Easy Spin' },
+      { type: 'intervals', repeat: 8, onDuration: 20, onPower: 1.70, offDuration: 220, offPower: 0.50, label: 'Kilo Sprint 20s', message: 'Long 20s sprint at 170% — keep cadence spinning fast through the final 5 seconds!' },
+      { type: 'steady', duration: 540, power: 0.62, label: 'Aerobic Flush' },
+      { type: 'cooldown', duration: 360, powerLow: 0.58, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+  {
+    id: 'builtin-sprint-fatigued-75',
+    name: 'Fatigued Finish Sprints 75',
+    category: 'Sprint',
+    level: 7.5,
+    author: 'VeloForge',
+    description: '75-minute road-race finale prep: 2 x 18 min Tempo (83% FTP) to pre-fatigue the legs, followed by 5 x 15s explosive Z7 finishing sprints at 180% FTP.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 420, powerLow: 0.45, powerHigh: 0.76, label: 'Progressive Warmup' },
+      { type: 'steady', duration: 120, power: 0.55, label: 'Easy Spin' },
+      { type: 'steady', duration: 1080, power: 0.83, label: 'Tempo Pre-Load 18m (1/2)', message: 'Steady Tempo to put race-day kilojoules in the legs.' },
+      { type: 'steady', duration: 240, power: 0.58, label: 'Mid-Ride Spin' },
+      { type: 'steady', duration: 1080, power: 0.83, label: 'Tempo Pre-Load 18m (2/2)', message: 'Fuel well — five finishing sprints await after this block!' },
+      { type: 'steady', duration: 240, power: 0.55, label: 'Pre-Sprint Reset' },
+      { type: 'intervals', repeat: 5, onDuration: 15, onPower: 1.80, offDuration: 180, offPower: 0.52, label: 'Finale Sprint 15s', message: 'Sprinting on tired legs — drive hard out of the saddle for 15s!' },
+      { type: 'cooldown', duration: 345, powerLow: 0.56, powerHigh: 0.40, label: 'Cooldown' },
+    ],
+  },
+
+  // ==========================================================================
+  // 9. TEST (4 Workouts — FTP & Power Profiling)
   // ==========================================================================
   {
     id: 'builtin-ramp-test',
@@ -981,6 +1932,24 @@ export const BUILTIN_WORKOUTS = [
     ],
   },
   {
+    id: 'builtin-ftp-8min-test',
+    name: '8-Minute FTP Test (2x8m)',
+    category: 'Test',
+    level: null,
+    author: 'VeloForge',
+    description: 'Classic Carmichael / CTS 2 x 8-minute FTP test: warmup, openers, and two 8-min all-out Free Ride blocks separated by 10-min recovery (FTP ≈ 90% of 8-min avg power).',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.45, powerHigh: 0.72, label: 'Warmup Ramp', message: 'Gradual warmup — stay relaxed and ready for two hard 8-min efforts.' },
+      { type: 'intervals', repeat: 3, onDuration: 30, onPower: 1.05, offDuration: 60, offPower: 0.55, label: 'Fast-Pedal Openers' },
+      { type: 'steady', duration: 150, power: 0.55, label: 'Pre-Test Spin' },
+      { type: 'freeride', duration: 480, label: '8-Min FTP Effort #1 (All-Out)', message: 'ERG paused! Pace smoothly for 8 minutes — strong and sustainable.' },
+      { type: 'steady', duration: 600, power: 0.50, label: '10-Min Full Recovery', message: 'Spin super easy, drink up, and reset mentally for effort #2.' },
+      { type: 'freeride', duration: 480, label: '8-Min FTP Effort #2 (All-Out)', message: 'ERG paused! Match or beat effort #1 — empty the tank in the final 2 minutes!' },
+      { type: 'cooldown', duration: 240, powerLow: 0.55, powerHigh: 0.38, label: 'Cooldown', message: 'Great test! Your FTP ≈ 90% of the average power from your two 8-min efforts.' },
+    ],
+  },
+  {
     id: 'builtin-ftp-20min-test',
     name: 'Classic 20-Min FTP Test',
     category: 'Test',
@@ -996,6 +1965,28 @@ export const BUILTIN_WORKOUTS = [
       { type: 'steady', duration: 480, power: 0.52, label: 'Pre-Test Recovery', message: '8 minutes easy — hydrate, towel off, and prepare to shift gears for the 20-min Free Ride.' },
       { type: 'freeride', duration: 1200, label: '20-Min FTP Test (All-Out)', message: 'ERG paused! Pace smoothly for the first 10 min, then empty the tank. Your FTP ≈ 95% of avg watts.' },
       { type: 'cooldown', duration: 480, powerLow: 0.55, powerHigh: 0.38, label: 'Cooldown', message: 'Awesome effort! Multiply your 20-min average power by 0.95 to update your FTP in Settings.' },
+    ],
+  },
+  {
+    id: 'builtin-power-profile-test',
+    name: 'Full Power Profile Test 60',
+    category: 'Test',
+    level: null,
+    author: 'VeloForge',
+    description: 'Complete 4-zone physiological benchmark testing your 15s Sprint, 5-min VO2 Max, 10-min Threshold, and 1-min Anaerobic Free Ride efforts in one session.',
+    builtin: true,
+    blocks: [
+      { type: 'warmup', duration: 480, powerLow: 0.45, powerHigh: 0.74, label: 'Warmup Ramp', message: 'Gradual warmup — we will benchmark Sprint, VO2, Threshold, and Anaerobic power.' },
+      { type: 'intervals', repeat: 2, onDuration: 30, onPower: 1.05, offDuration: 60, offPower: 0.55, label: 'Openers' },
+      { type: 'steady', duration: 180, power: 0.52, label: 'Pre-Sprint Spin' },
+      { type: 'freeride', duration: 15, label: '15s Max Sprint Test', message: 'ERG paused! Shift into a big gear and unleash an all-out 15s sprint!' },
+      { type: 'steady', duration: 285, power: 0.50, label: 'Sprint Recovery' },
+      { type: 'freeride', duration: 300, label: '5-Min Max VO2 Test', message: 'ERG paused! Pace a maximal 5-minute aerobic ceiling effort.' },
+      { type: 'steady', duration: 600, power: 0.50, label: '10-Min Full Recovery', message: 'Spin super easy and hydrate before the 10-min Threshold effort.' },
+      { type: 'freeride', duration: 600, label: '10-Min Threshold Test', message: 'ERG paused! Hold your highest sustainable 10-minute steady wattage.' },
+      { type: 'steady', duration: 480, power: 0.50, label: 'Pre-Final Recovery', message: '8 minutes easy before the final 1-minute anaerobic blowout.' },
+      { type: 'freeride', duration: 60, label: '1-Min Max Anaerobic Test', message: 'ERG paused! Everything left in the tank for 60 full seconds!' },
+      { type: 'cooldown', duration: 420, powerLow: 0.55, powerHigh: 0.38, label: 'Cooldown', message: 'Complete power profile benchmark done! Check your ride summary peaks.' },
     ],
   },
 ];

@@ -74,7 +74,7 @@ export class BuilderView {
             <div class="field">
               <label for="bv-cat">Category</label>
               <select class="select" id="bv-cat">
-                ${['Custom', 'Endurance', 'Sweet Spot', 'Threshold', 'VO2 Max', 'Anaerobic', 'Recovery', 'Test'].map(
+                ${['Custom', 'Recovery', 'Endurance', 'Tempo', 'Sweet Spot', 'Threshold', 'VO2 Max', 'Anaerobic', 'Sprint', 'Test'].map(
                   (c) => `<option value="${c}" ${this.draft.category === c ? 'selected' : ''}>${c}</option>`
                 ).join('')}
               </select>

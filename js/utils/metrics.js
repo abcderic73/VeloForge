@@ -268,9 +268,10 @@ export function estimateFtpFromRide(ride, { workout = null, currentFtp = 250 } =
 
   const title = `${workout?.name || ''} ${ride?.title || ''}`;
   const isRampTest = /\bramp\s*test\b/i.test(title);
-  const isFtpTest = workout?.category === 'Test' || /\bftp\s*test\b/i.test(title) || isRampTest;
+  const is8MinTest = /\b8[- ]?min(ute)?\s*ftp\s*test\b/i.test(title);
+  const isFtpTest = workout?.category === 'Test' || /\bftp\s*test\b/i.test(title) || isRampTest || is8MinTest;
 
-  const peaks = computePeakPowers(samples, [60, 1200]);
+  const peaks = computePeakPowers(samples, [60, 480, 1200]);
 
   if (isRampTest && peaks[60] >= 100) {
     const est = Math.round(peaks[60] * 0.75);
@@ -278,6 +279,17 @@ export function estimateFtpFromRide(ride, { workout = null, currentFtp = 250 } =
       estimatedFtp: est,
       basis: `75% of peak 1-min power (${peaks[60]} W)`,
       peakWatts: peaks[60],
+      isExplicitTest: true,
+      isBreakthrough: est > currentFtp,
+    };
+  }
+
+  if (is8MinTest && peaks[480] != null && peaks[480] >= 80) {
+    const est = Math.round(peaks[480] * 0.90);
+    return {
+      estimatedFtp: est,
+      basis: `90% of peak 8-min power (${peaks[480]} W)`,
+      peakWatts: peaks[480],
       isExplicitTest: true,
       isBreakthrough: est > currentFtp,
     };

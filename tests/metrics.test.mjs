@@ -141,7 +141,7 @@ describe('Phase 5 Analytics: Peak Powers, FTP Estimation, PowerMatch & Weekly Su
     assert.equal(peaks[1200], null);
   });
 
-  it('estimates FTP from 20-minute FTP tests (95%) and Ramp tests (75%)', () => {
+  it('estimates FTP from 20-minute (95%), 8-minute (90%), and Ramp (75%) tests', () => {
     const samples20m = Array.from({ length: 1200 }, () => ({ p: 300 }));
     const est20 = estimateFtpFromRide(
       { title: '20-Min FTP Test', samples: samples20m },
@@ -150,6 +150,15 @@ describe('Phase 5 Analytics: Peak Powers, FTP Estimation, PowerMatch & Weekly Su
     assert.equal(est20.estimatedFtp, 285);
     assert.equal(est20.isExplicitTest, true);
     assert.equal(est20.isBreakthrough, true);
+
+    const samples8m = Array.from({ length: 480 }, () => ({ p: 300 }));
+    const est8 = estimateFtpFromRide(
+      { title: '8-Minute FTP Test (2x8m)', samples: samples8m },
+      { workout: { category: 'Test', name: '8-Minute FTP Test (2x8m)' }, currentFtp: 250 }
+    );
+    assert.equal(est8.estimatedFtp, 270);
+    assert.equal(est8.isExplicitTest, true);
+    assert.equal(est8.isBreakthrough, true);
 
     const samplesRamp = Array.from({ length: 180 }, (_, i) => ({ p: i >= 120 ? 360 : 180 }));
     const estRamp = estimateFtpFromRide(
