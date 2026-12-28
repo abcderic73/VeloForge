@@ -163,4 +163,32 @@ describe('CloudSyncClient Two-Way Merge & Deletion Tombstones', () => {
     assert.equal(res.ridesToSaveLocal.length, 1);
     assert.equal(store.get('users/u1/profile/settings').ftp, 305);
   });
+
+  it('merges training plans, plan deletion tombstones, and trainingProfile across devices', async () => {
+    const { client, store } = createMockCloudClient({
+      'users/u1/profile/trainingProfile': { progressionLevels: { Threshold: 4.2 }, updatedAt: 2500 },
+      'users/u1/plans/plan-old': { id: 'plan-old', deleted: true, deletedAt: 3000, updatedAt: 3000 },
+      'users/u1/plans/plan-cloud': { id: 'plan-cloud', name: 'Cloud Climbing Plan', status: 'active', updatedAt: 2200 },
+    });
+
+    const res = await client.syncAll({
+      localSettings: { ftp: 250, updatedAt: 1000 },
+      localTrainingProfile: { progressionLevels: { Threshold: 2.5 }, updatedAt: 1000 },
+      localWorkouts: [],
+      localRoutes: [],
+      localRides: [],
+      localPlans: [
+        { id: 'plan-old', name: 'Stale Local Plan', status: 'archived', updatedAt: 1500 },
+        { id: 'plan-local', name: 'Fresh Local Plan', status: 'active', updatedAt: 3500 },
+      ],
+      localTombstones: { workouts: {}, routes: {}, rides: {}, plans: {} },
+    });
+
+    assert.equal(res.trainingProfileToSaveLocal?.progressionLevels?.Threshold, 4.2);
+    assert.deepEqual(res.plansToDeleteLocal, ['plan-old']);
+    assert.equal(res.plansToSaveLocal.length, 1);
+    assert.equal(res.plansToSaveLocal[0].id, 'plan-cloud');
+    assert.equal(store.get('users/u1/plans/plan-local')?.name, 'Fresh Local Plan');
+    assert.equal(store.get('users/u1/plans/plan-old')?.deleted, true);
+  });
 });

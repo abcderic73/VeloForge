@@ -91,12 +91,12 @@ export class RideView {
           </div>
         </div>
 
-        <!-- Today's Planned Workout Prompt (Intervals.icu, Free Ride idle state) -->
+        <!-- Today's Planned Workout Prompt (VeloForge Plan or Intervals.icu, Free Ride idle state) -->
         <div class="today-planned-banner hidden" id="rv-planned-banner">
           <div class="today-planned-main">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span class="intervals-mark intervals-mark-sm" aria-hidden="true">ICU</span>
-              <span class="badge" style="background:rgba(16,185,129,0.18);color:#10b981;font-size:11px">Today’s Planned Workout</span>
+              <span class="intervals-mark intervals-mark-sm" id="rv-planned-mark" aria-hidden="true">ICU</span>
+              <span class="badge" id="rv-planned-badge" style="background:rgba(16,185,129,0.18);color:#10b981;font-size:11px">Today’s Planned Workout</span>
               <span class="mono" style="font-size:12px;color:var(--text-2)" id="rv-planned-stats"></span>
             </div>
             <div class="today-planned-title" id="rv-planned-title"></div>
@@ -104,7 +104,7 @@ export class RideView {
           </div>
           <div class="today-planned-actions">
             <button class="btn btn-intervals btn-sm" id="rv-btn-load-planned">⚡ Load Today’s Workout</button>
-            <button class="btn btn-ghost btn-sm" id="rv-btn-open-plan">7-Day Plan</button>
+            <button class="btn btn-ghost btn-sm" id="rv-btn-open-plan">Plan →</button>
           </div>
         </div>
 
@@ -521,10 +521,18 @@ export class RideView {
     const e = this._els;
     e.btnPickWorkout.addEventListener('click', () => this.app.navigate('workouts'));
     e.btnPickRoute.addEventListener('click', () => this.app.navigate('routes'));
-    e.btnOpenPlan.addEventListener('click', () => this.app.navigate('workouts'));
+    e.btnOpenPlan.addEventListener('click', () => {
+      const todayEntry = this.app.getActiveTodaysPlannedWorkout();
+      this.app.navigate(todayEntry?.source === 'veloforge' ? 'plan' : 'workouts');
+    });
     e.btnLoadPlanned.addEventListener('click', () => {
-      const today = this.app.getTodaysPlannedWorkouts().find((w) => !this.app.isIntervalsWorkoutCompleted(w));
-      if (today) this.app.loadWorkoutAndGoToRide(today);
+      const todayEntry = this.app.getActiveTodaysPlannedWorkout();
+      if (!todayEntry) return;
+      if (todayEntry.source === 'veloforge' && todayEntry.plan && todayEntry.session) {
+        this.app.startPlannedSession(todayEntry.plan, todayEntry.session.id);
+      } else if (todayEntry.workout) {
+        this.app.loadWorkoutAndGoToRide(todayEntry.workout);
+      }
     });
     e.btnClearMode.addEventListener('click', () => this.app.clearActiveWorkoutOrRoute());
     e.btnLap.addEventListener('click', () => this.app.markLap('manual'));
@@ -669,20 +677,36 @@ export class RideView {
     e.btnCockpit.classList.toggle('btn-ghost', !this.app.rideFocus);
 
     // Today's Planned Workout banner (only when idle in Free Ride)
-    const todayPlanned = (!hasWorkout && !hasRoute && !ride.active && this.app.intervals.isConnected && settings.intervalsShowTodayBanner !== false)
-      ? this.app.getTodaysPlannedWorkouts().find((w) => !this.app.isIntervalsWorkoutCompleted(w)) || null
+    const todayEntry = (!hasWorkout && !hasRoute && !ride.active)
+      ? this.app.getActiveTodaysPlannedWorkout()
       : null;
+    const todayPlanned = todayEntry?.workout || null;
     if (todayPlanned) {
-      const cacheKey = `${todayPlanned.id}:${ftp}`;
+      const isVf = todayEntry.source === 'veloforge';
+      const cacheKey = `${todayEntry.source}:${todayPlanned.id}:${ftp}`;
       if (this._plannedBannerCacheKey !== cacheKey) {
         this._plannedBannerCacheKey = cacheKey;
         const stats = summarizeWorkoutSegments(expandWorkoutBlocks(todayPlanned.blocks), ftp);
+        e.plannedBanner.classList.toggle('source-veloforge', isVf);
+        const markEl = this.container.querySelector('#rv-planned-mark');
+        const badgeEl = this.container.querySelector('#rv-planned-badge');
+        if (markEl) {
+          markEl.className = isVf ? 'vf-mark vf-mark-sm' : 'intervals-mark intervals-mark-sm';
+          markEl.textContent = isVf ? 'VF' : 'ICU';
+        }
+        if (badgeEl) {
+          badgeEl.textContent = isVf ? 'Today’s Adaptive Plan' : 'Today’s Planned Workout';
+          badgeEl.style.background = isVf ? 'rgba(56,189,248,0.18)' : 'rgba(16,185,129,0.18)';
+          badgeEl.style.color = isVf ? 'var(--accent)' : '#10b981';
+        }
+        e.btnLoadPlanned.className = `btn ${isVf ? 'btn-primary' : 'btn-intervals'} btn-sm`;
+        e.btnOpenPlan.textContent = isVf ? 'Training Plan →' : '7-Day Plan';
         e.plannedTitle.textContent = todayPlanned.name;
         e.plannedStats.textContent = `${formatDurationLong(stats.duration)} • ${stats.tss} TSS • IF ${stats.ifactor.toFixed(2)}`;
-        if (todayPlanned.coachNotes) {
-          const snippet = todayPlanned.coachNotes.length > 150
-            ? `${todayPlanned.coachNotes.slice(0, 150)}…`
-            : todayPlanned.coachNotes;
+        if (todayEntry.notes) {
+          const snippet = todayEntry.notes.length > 150
+            ? `${todayEntry.notes.slice(0, 150)}…`
+            : todayEntry.notes;
           e.plannedNotes.textContent = snippet;
           e.plannedNotes.classList.remove('hidden');
         } else {

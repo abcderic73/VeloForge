@@ -5,7 +5,7 @@
 // automatically installs updated assets in the background and swaps cleanly.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v56';
+const CACHE_NAME = 'veloforge-v57';
 
 const APP_ASSETS = [
   './',
@@ -43,11 +43,15 @@ const APP_ASSETS = [
   './js/routes/routeEngine.js',
   './js/routes/velodrome.js',
   './js/storage/db.js',
+  './js/training/pmc.js',
+  './js/training/progression.js',
+  './js/training/planEngine.js',
   './js/ui/builderView.js',
   './js/ui/historyView.js',
   './js/ui/homeView.js',
   './js/ui/miniHud.js',
   './js/ui/modals.js',
+  './js/ui/planView.js',
   './js/ui/rideView.js',
   './js/ui/routesView.js',
   './js/ui/sensorsView.js',

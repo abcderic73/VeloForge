@@ -50,12 +50,24 @@ import { MiniHudController } from './ui/miniHud.js';
 
 import { HomeView } from './ui/homeView.js';
 import { RideView } from './ui/rideView.js';
+import { PlanView } from './ui/planView.js';
 import { WorkoutsView } from './ui/workoutsView.js';
 import { RoutesView } from './ui/routesView.js';
 import { BuilderView } from './ui/builderView.js';
 import { HistoryView } from './ui/historyView.js';
 import { SensorsView } from './ui/sensorsView.js';
 import { SettingsView } from './ui/settingsView.js';
+import { computePmcSeries, computeRideCompliance } from './training/pmc.js';
+import {
+  normalizeProgressionLevels,
+  seedProgressionLevelsFromRides,
+  updateProgressionLevels,
+} from './training/progression.js';
+import {
+  generateTrainingPlan,
+  adaptPlanAfterRide,
+  adaptSingleSession,
+} from './training/planEngine.js';
 
 const BOOT_SPLASH_STARTED_AT = typeof performance !== 'undefined' ? performance.now() : Date.now();
 const BOOT_SPLASH_MIN_MS = 2400;
@@ -65,6 +77,7 @@ const BOOT_SPLASH_FADE_MS = 480;
 const VIEW_TITLES = {
   home: 'Home',
   ride: 'Ride Dashboard',
+  plan: 'Adaptive Training Plan',
   workouts: 'Workout Library',
   routes: 'Route Simulation (GPX)',
   builder: 'Workout Builder',
@@ -112,6 +125,9 @@ class VeloForgeApp {
     this.customWorkouts = [];
     this.customRoutes = [];
     this.rides = [];
+    this.trainingPlans = [];
+    this.trainingProfile = null;
+    this.activePlanSessionId = null;
     this.ride = createEmptyRide();
     this.lastRouteSpeedKmh = null;
     this.strava = new StravaClient();
@@ -201,6 +217,7 @@ class VeloForgeApp {
     this.views = {
       home: new HomeView(document.getElementById('view-home'), this),
       ride: new RideView(document.getElementById('view-ride'), this),
+      plan: new PlanView(document.getElementById('view-plan'), this),
       workouts: new WorkoutsView(document.getElementById('view-workouts'), this),
       routes: new RoutesView(document.getElementById('view-routes'), this),
       builder: new BuilderView(document.getElementById('view-builder'), this),
@@ -383,16 +400,32 @@ class VeloForgeApp {
 
   async reloadAllFromDb() {
     try {
-      const [settings, workouts, rides, routes] = await Promise.all([
+      const [settings, workouts, rides, routes, plans, trainingProfile] = await Promise.all([
         db.getSettings(),
         db.getWorkouts(),
         db.getRides(),
         db.getRoutes(),
+        db.getPlans(),
+        db.getTrainingProfile(),
       ]);
       this.settings = settings;
       this.customWorkouts = workouts;
       this.rides = rides;
       this.customRoutes = routes;
+      this.trainingPlans = plans || [];
+      this.trainingProfile = trainingProfile
+        ? {
+            ...trainingProfile,
+            progressionLevels: normalizeProgressionLevels(trainingProfile.progressionLevels),
+          }
+        : {
+            progressionLevels: seedProgressionLevelsFromRides(
+              rides || [],
+              [...(workouts || []), ...BUILTIN_WORKOUTS],
+              { ftp: settings?.ftp || 250 }
+            ),
+            updatedAt: 0,
+          };
       audioCues.setEnabled(this.settings.audioCues);
       this.applyTheme(this.settings.theme || localStorage.getItem('veloforge_theme') || 'dark');
       await this.devices.setPassiveMode(Boolean(this.settings.passiveDualRecord));
@@ -1383,6 +1416,15 @@ class VeloForgeApp {
         )
       : null;
 
+    let selectedRpe = null;
+    const rpeLabelText = (val) => {
+      if (!val) return 'Optional — helps adapt your plan';
+      if (val <= 3) return `${val}/10 • Easy`;
+      if (val <= 6) return `${val}/10 • Moderate`;
+      if (val <= 8) return `${val}/10 • Hard`;
+      return `${val}/10 • Very Hard / All-Out`;
+    };
+
     this.openModal({
       title: 'Finish & Save Ride',
       bodyHtml: `
@@ -1396,6 +1438,25 @@ class VeloForgeApp {
           <div class="mini-stat"><div class="mini-stat-label">TSS</div><div class="mini-stat-value">${Math.round(this.ride.tss)}</div></div>
           ${elevGain > 0 ? `<div class="mini-stat"><div class="mini-stat-label">Climbed</div><div class="mini-stat-value">+${formatElevation(elevGain, units)}</div></div>` : ''}
         </div>
+        ${!isSimulated ? `
+          <div class="rpe-picker" aria-label="Perceived effort rating">
+            <div class="rpe-picker-head">
+              <span style="font-size:12px;font-weight:700;color:var(--text-0)">How hard did this ride feel? (RPE)</span>
+              <span id="modal-rpe-label" style="font-size:11.5px;color:var(--text-2)">${rpeLabelText(null)}</span>
+            </div>
+            <div class="rpe-grid">
+              ${Array.from({ length: 10 }, (_, i) => i + 1).map((n) => `
+                <button type="button" class="rpe-btn" data-modal-rpe="${n}">${n}</button>
+              `).join('')}
+            </div>
+            <div class="rpe-legend">
+              <span>1–3 Easy</span>
+              <span>4–6 Moderate</span>
+              <span>7–8 Hard</span>
+              <span>9–10 All-Out</span>
+            </div>
+          </div>
+        ` : ''}
         ${ftpSuggestion && ftpSuggestion.estimatedFtp !== this.settings.ftp ? `
           <label style="display:flex;align-items:flex-start;gap:9px;margin-top:14px;padding:10px 12px;border-radius:8px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.38);font-size:12.5px;cursor:pointer;line-height:1.4">
             <input type="checkbox" id="modal-update-ftp" ${ftpSuggestion.isExplicitTest || ftpSuggestion.isBreakthrough ? 'checked' : ''} style="accent-color:#22c55e;margin-top:2px" />
@@ -1461,19 +1522,33 @@ class VeloForgeApp {
               uploadToStrava,
               uploadToIntervals,
               newFtp: shouldUpdateFtp ? ftpSuggestion.estimatedFtp : null,
+              rpe: selectedRpe,
             });
             this.closeModal();
           },
         },
       ],
     });
+
+    document.querySelectorAll('[data-modal-rpe]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = Number(btn.dataset.modalRpe);
+        selectedRpe = selectedRpe === val ? null : val;
+        document.querySelectorAll('[data-modal-rpe]').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.modalRpe) === selectedRpe);
+        });
+        const lbl = document.getElementById('modal-rpe-label');
+        if (lbl) lbl.textContent = rpeLabelText(selectedRpe);
+      });
+    });
   }
 
-  async _saveCurrentRide(title, { uploadToStrava = false, uploadToIntervals = false, newFtp = null } = {}) {
+  async _saveCurrentRide(title, { uploadToStrava = false, uploadToIntervals = false, newFtp = null, rpe = null } = {}) {
     const r = this.ride;
     const activeWorkout = this.workoutEngine.workout;
+    const activePlanSessionId = this.activePlanSessionId || null;
     const laps = this._buildFinalLaps(r, activeWorkout);
-    const saved = {
+    const baseRide = {
       id: `ride-${Date.now()}`,
       title,
       startedAt: r.startedAt || Date.now(),
@@ -1492,15 +1567,18 @@ class VeloForgeApp {
       ftpUsed: this.settings.ftp,
       workoutId: activeWorkout?.id || null,
       intervalsEventId: activeWorkout?.source === 'intervals' ? (activeWorkout.externalId || null) : null,
+      planSessionId: activePlanSessionId,
       routeId: this.routeEngine.route?.id || null,
       elevationGainM: Math.round(this.routeEngine.hasRoute ? this.routeEngine.elevationGainM : r.elevationGainM),
       simulated: Boolean(r.usedSimulator),
       laps,
-      rpe: null,
+      rpe: rpe >= 1 && rpe <= 10 ? rpe : null,
       notes: '',
       updatedAt: Date.now(),
       samples: r.samples,
     };
+    const compliance = computeRideCompliance(baseRide, activeWorkout, this.settings.ftp || 250);
+    const saved = { ...baseRide, compliance };
 
     await db.saveRide(saved);
     await db.clearActiveRideDraft().catch(() => {});
@@ -1510,6 +1588,10 @@ class VeloForgeApp {
     }
     if (newFtp && Number.isFinite(newFtp) && newFtp >= 50 && newFtp <= 700 && newFtp !== this.settings.ftp) {
       await this.updateSettings({ ftp: Math.round(newFtp) });
+    }
+    let adaptationSummary = null;
+    if (!saved.simulated) {
+      adaptationSummary = await this._processPostRideAdaptation(saved, activeWorkout);
     }
     this._resetRideState();
     this.views.history.selectedRideId = saved.id;
@@ -1535,6 +1617,10 @@ class VeloForgeApp {
       this.toast(`Saved simulated ride "${saved.title}" locally (third-party uploads disabled).`, 'info');
     } else {
       this.toast(`Saved "${saved.title}"! Ready for .FIT or .TCX export.`, 'success');
+    }
+
+    if (adaptationSummary?.message) {
+      setTimeout(() => this.toast(adaptationSummary.message, 'info'), 900);
     }
   }
 
@@ -1633,6 +1719,7 @@ class VeloForgeApp {
     } finally {
       this.externalSyncing = false;
       if (this.currentView === 'home') this.views.home.render();
+      if (this.currentView === 'plan') this.views.plan.render();
     }
   }
 
@@ -1643,6 +1730,258 @@ class VeloForgeApp {
       ftp: this.settings.ftp || 250,
       days: 7,
     });
+  }
+
+  // ---- Adaptive Training Engine (PMC, Progression Levels & Training Plans) ----
+  getPmcData(days = 90) {
+    return computePmcSeries({
+      localRides: this.rides || [],
+      externalActivities: this.externalActivities || [],
+      ftp: this.settings.ftp || 250,
+      days,
+    });
+  }
+
+  getTrainingProfile() {
+    if (!this.trainingProfile) {
+      this.trainingProfile = {
+        progressionLevels: seedProgressionLevelsFromRides(
+          this.rides || [],
+          this.getAllWorkouts(),
+          { ftp: this.settings.ftp || 250 }
+        ),
+        updatedAt: 0,
+      };
+    }
+    return {
+      ...this.trainingProfile,
+      progressionLevels: normalizeProgressionLevels(this.trainingProfile.progressionLevels),
+    };
+  }
+
+  async saveTrainingProfile(profile) {
+    const next = {
+      ...profile,
+      progressionLevels: normalizeProgressionLevels(profile?.progressionLevels),
+      updatedAt: Date.now(),
+    };
+    this.trainingProfile = next;
+    await db.saveTrainingProfile(next);
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushTrainingProfile(next).catch((err) => console.warn('[CloudSync] Training profile push failed:', err));
+    }
+    return next;
+  }
+
+  async recalculateTrainingProfile() {
+    const pmc = this.getPmcData(90);
+    const levels = seedProgressionLevelsFromRides(
+      this.rides || [],
+      this.getAllWorkouts(),
+      { ftp: this.settings.ftp || 250 }
+    );
+    await this.saveTrainingProfile({
+      progressionLevels: levels,
+      ctl: pmc.current.ctl,
+      atl: pmc.current.atl,
+      tsb: pmc.current.tsb,
+      lastPmcDate: pmc.current.date,
+    });
+    this.toast('Progression Levels recalculated from your recent ride history.', 'success');
+  }
+
+  getActiveTrainingPlan() {
+    return (this.trainingPlans || []).find((p) => p && p.status === 'active') || null;
+  }
+
+  /**
+   * Unified resolver for Today's Planned Workout on Home & Ride Dashboard.
+   * Respects user's settings.planSource ('auto' | 'veloforge' | 'intervals' | 'off').
+   */
+  getActiveTodaysPlannedWorkout() {
+    const pref = this.settings.planSource || 'auto';
+    if (pref === 'off') return null;
+
+    const todayYmd = formatLocalDateYmd(new Date());
+
+    const getVeloForgeToday = () => {
+      if (this.settings.planShowTodayBanner === false) return null;
+      const plan = this.getActiveTrainingPlan();
+      if (!plan || !Array.isArray(plan.sessions)) return null;
+      const session = plan.sessions.find(
+        (s) => s.date === todayYmd && s.status !== 'completed' && s.status !== 'skipped'
+      );
+      if (!session) return null;
+      const workout = this.getAllWorkouts().find((w) => w.id === session.workoutId) || null;
+      if (!workout) return null;
+      return {
+        source: 'veloforge',
+        workout,
+        plan,
+        session,
+        notes: session.adaptationReason || session.rationale || '',
+      };
+    };
+
+    const getIntervalsToday = () => {
+      if (!this.intervals.isConnected || this.settings.intervalsShowTodayBanner === false) return null;
+      const workout = this.getTodaysPlannedWorkouts().find((w) => !this.isIntervalsWorkoutCompleted(w)) || null;
+      if (!workout) return null;
+      return {
+        source: 'intervals',
+        workout,
+        plan: null,
+        session: null,
+        notes: workout.coachNotes || '',
+      };
+    };
+
+    if (pref === 'veloforge') return getVeloForgeToday();
+    if (pref === 'intervals') return getIntervalsToday();
+    // 'auto': VeloForge Plan takes priority when active & scheduled today, else Intervals.icu
+    return getVeloForgeToday() || getIntervalsToday();
+  }
+
+  async createAdaptiveTrainingPlan(goalInput) {
+    const pmc = this.getPmcData(90);
+    const profile = this.getTrainingProfile();
+
+    // Archive any previously active plans cleanly
+    for (const old of this.trainingPlans || []) {
+      if (old.status === 'active') {
+        const archived = { ...old, status: 'archived', updatedAt: Date.now() };
+        await db.savePlan(archived);
+        if (this.cloud.isSignedIn) {
+          this.cloud.pushPlan(archived).catch(() => {});
+        }
+      }
+    }
+
+    const plan = generateTrainingPlan(goalInput, {
+      workouts: this.getAllWorkouts(),
+      progressionLevels: profile.progressionLevels,
+      pmc,
+      ftp: this.settings.ftp || 250,
+      startDate: formatLocalDateYmd(new Date()),
+    });
+
+    await db.savePlan(plan);
+    this.trainingPlans = await db.getPlans();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushPlan(plan).catch((err) => console.warn('[CloudSync] Plan push failed:', err));
+    }
+    this.toast(`Created "${plan.name}" (${plan.sessions.length} adaptive workouts)!`, 'success');
+    return plan;
+  }
+
+  async deleteTrainingPlan(planId) {
+    const deletedAt = Date.now();
+    await db.deletePlan(planId);
+    await db.recordCloudTombstone('plans', planId, deletedAt);
+    this.trainingPlans = await db.getPlans();
+    if (this.cloud.isSignedIn) {
+      this.cloud.deletePlan(planId, deletedAt).catch((err) => console.warn('[CloudSync] Plan delete failed:', err));
+    }
+    this.toast('Training plan deleted.', 'info');
+  }
+
+  async adaptPlanSession(planId, sessionId, opts = {}) {
+    const plan = (this.trainingPlans || []).find((p) => p.id === planId);
+    if (!plan) return null;
+    const { plan: updatedPlan, session } = adaptSingleSession(plan, sessionId, {
+      ...opts,
+      workouts: this.getAllWorkouts(),
+      ftp: this.settings.ftp || 250,
+    });
+    if (!session) return null;
+
+    await db.savePlan(updatedPlan);
+    this.trainingPlans = await db.getPlans();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushPlan(updatedPlan).catch((err) => console.warn('[CloudSync] Plan update push failed:', err));
+    }
+    if (opts.mode === 'skip') {
+      this.toast(`Skipped "${session.workoutName}".`, 'info');
+    } else if (opts.mode === 'restore') {
+      this.toast(`Restored "${session.workoutName}".`, 'info');
+    } else {
+      this.toast(`Adapted session to "${session.workoutName}" (Lvl ${Number(session.targetLevel || 0).toFixed(1)}).`, 'success');
+    }
+    return updatedPlan;
+  }
+
+  startPlannedSession(plan, sessionId) {
+    const session = plan?.sessions?.find((s) => s.id === sessionId);
+    if (!session) return;
+    const workout = this.getAllWorkouts().find((w) => w.id === session.workoutId);
+    if (!workout) {
+      this.toast('Could not find that workout in your library.', 'error');
+      return;
+    }
+    this.loadWorkoutAndGoToRide(workout);
+    if (!this.ride.active) {
+      this.activePlanSessionId = session.id;
+    }
+  }
+
+  async _processPostRideAdaptation(savedRide, workout = null) {
+    const pmc = this.getPmcData(90);
+    const curProfile = this.getTrainingProfile();
+    const prog = updateProgressionLevels(curProfile.progressionLevels, {
+      workout,
+      ride: savedRide,
+      rpe: savedRide.rpe,
+      compliance: savedRide.compliance,
+      ftp: savedRide.ftpUsed || this.settings.ftp || 250,
+    });
+
+    await this.saveTrainingProfile({
+      ...curProfile,
+      progressionLevels: prog.levels,
+      ctl: pmc.current.ctl,
+      atl: pmc.current.atl,
+      tsb: pmc.current.tsb,
+      lastPmcDate: pmc.current.date,
+    });
+
+    const parts = [];
+    if (prog.changed && prog.category) {
+      const sign = prog.delta > 0 ? '+' : '';
+      parts.push(`${prog.category} Level ${prog.previousLevel.toFixed(1)} → ${prog.newLevel.toFixed(1)} (${sign}${prog.delta.toFixed(1)})`);
+    }
+
+    const activePlan = this.getActiveTrainingPlan();
+    if (activePlan) {
+      const { plan: updatedPlan, matchedSession, adaptations } = adaptPlanAfterRide(activePlan, {
+        ride: savedRide,
+        workout,
+        rpe: savedRide.rpe,
+        compliance: savedRide.compliance,
+        pmc,
+        progressionLevels: prog.levels,
+        workouts: this.getAllWorkouts(),
+        ftp: this.settings.ftp || 250,
+      });
+
+      if (matchedSession || adaptations.length > 0) {
+        await db.savePlan(updatedPlan);
+        this.trainingPlans = await db.getPlans();
+        if (this.cloud.isSignedIn) {
+          this.cloud.pushPlan(updatedPlan).catch((err) => console.warn('[CloudSync] Adapted plan push failed:', err));
+        }
+      }
+
+      if (adaptations.length > 0) {
+        parts.push(`Adapted next workout → "${adaptations[0].newWorkoutName}"`);
+      } else if (matchedSession) {
+        parts.push('Plan session marked complete ✓');
+      }
+    }
+
+    return {
+      progression: prog,
+      message: parts.length ? `Adaptive Coach: ${parts.join(' • ')}` : '',
+    };
   }
 
   // ---- Intervals.icu Two-Way Sync (7-Day Planned Workouts + .FIT Upload) ----
@@ -1781,6 +2120,7 @@ class VeloForgeApp {
 
   _resetRideState() {
     this.ride = createEmptyRide();
+    this.activePlanSessionId = null;
     this.lastRouteSpeedKmh = null;
     this._lastTickWallMs = null;
     this._lastCheckpointSec = 0;
@@ -1951,6 +2291,7 @@ class VeloForgeApp {
     if (this.ride.active) return;
     this.workoutEngine.clear();
     this.routeEngine.clear();
+    this.activePlanSessionId = null;
     this.lastRouteSpeedKmh = null;
     this.views.ride.render();
   }
@@ -2206,9 +2547,11 @@ class VeloForgeApp {
       const localTombstones = await db.getCloudTombstones();
       const res = await this.cloud.syncAll({
         localSettings: this.settings,
+        localTrainingProfile: this.trainingProfile,
         localWorkouts: this.customWorkouts,
         localRoutes: this.customRoutes,
         localRides: this.rides,
+        localPlans: this.trainingPlans,
         localTombstones,
       });
       if (!res) return;
@@ -2216,13 +2559,18 @@ class VeloForgeApp {
       if (res.settingsToSaveLocal) {
         await db.saveSettings({ ...this.settings, ...res.settingsToSaveLocal });
       }
+      if (res.trainingProfileToSaveLocal) {
+        await db.saveTrainingProfile(res.trainingProfileToSaveLocal);
+      }
       for (const w of res.workoutsToSaveLocal) await db.saveWorkout(w);
       for (const r of res.routesToSaveLocal) await db.saveRoute(r);
       for (const ride of res.ridesToSaveLocal) await db.saveRide(ride);
+      for (const plan of res.plansToSaveLocal || []) await db.savePlan(plan);
 
       for (const id of res.workoutsToDeleteLocal || []) await db.deleteWorkout(id);
       for (const id of res.routesToDeleteLocal || []) await db.deleteRoute(id);
       for (const id of res.ridesToDeleteLocal || []) await db.deleteRide(id);
+      for (const id of res.plansToDeleteLocal || []) await db.deletePlan(id);
 
       if (res.mergedTombstones) {
         await db.saveCloudTombstones(res.mergedTombstones);

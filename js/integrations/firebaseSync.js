@@ -305,13 +305,14 @@ export class CloudSyncClient {
    */
   async purgeCloudData(uid = this.user?.uid) {
     if (!uid || !this._db || !this._sdk?.fsMod) return 0;
-    const { doc, collection, getDocs, deleteDoc } = this._sdk.fsMod;
+    const { doc, collection, getDoc, getDocs, deleteDoc } = this._sdk.fsMod;
     let deletedCount = 0;
 
-    const subcollections = ['workouts', 'routes', 'rides'];
-    const snaps = await Promise.all(
-      subcollections.map((sub) => getDocs(collection(this._db, 'users', uid, sub)))
-    );
+    const subcollections = ['workouts', 'routes', 'rides', 'plans'];
+    const [tpSnap, ...snaps] = await Promise.all([
+      getDoc(doc(this._db, 'users', uid, 'profile', 'trainingProfile')).catch(() => null),
+      ...subcollections.map((sub) => getDocs(collection(this._db, 'users', uid, sub))),
+    ]);
 
     const deleteTasks = [];
     // Delete profile/settings doc
@@ -320,6 +321,13 @@ export class CloudSyncClient {
         .then(() => { deletedCount++; })
         .catch(() => {})
     );
+    if (tpSnap && tpSnap.exists()) {
+      deleteTasks.push(
+        deleteDoc(doc(this._db, 'users', uid, 'profile', 'trainingProfile'))
+          .then(() => { deletedCount++; })
+          .catch(() => {})
+      );
+    }
 
     snaps.forEach((snap, idx) => {
       const sub = subcollections[idx];
@@ -434,6 +442,35 @@ export class CloudSyncClient {
     this._markSynced();
   }
 
+  async pushPlan(plan) {
+    if (!this.isSignedIn || !this._db || !plan?.id) return;
+    const { doc, setDoc } = this._sdk.fsMod;
+    const payload = toFirestoreSafe({ ...plan, updatedAt: plan.updatedAt || Date.now() });
+    await setDoc(doc(this._db, 'users', this.user.uid, 'plans', sanitizeDocId(plan.id)), payload);
+    this._markSynced();
+  }
+
+  async deletePlan(id, deletedAt = Date.now()) {
+    if (!this.isSignedIn || !this._db || !id) return;
+    const { doc, setDoc } = this._sdk.fsMod;
+    const ts = Number(deletedAt) || Date.now();
+    await setDoc(doc(this._db, 'users', this.user.uid, 'plans', sanitizeDocId(id)), {
+      id: String(id),
+      deleted: true,
+      deletedAt: ts,
+      updatedAt: ts,
+    });
+    this._markSynced();
+  }
+
+  async pushTrainingProfile(profile) {
+    if (!this.isSignedIn || !this._db || !profile) return;
+    const { doc, setDoc } = this._sdk.fsMod;
+    const payload = toFirestoreSafe({ ...profile, updatedAt: profile.updatedAt || Date.now() });
+    await setDoc(doc(this._db, 'users', this.user.uid, 'profile', 'trainingProfile'), payload, { merge: true });
+    this._markSynced();
+  }
+
   /**
    * Save a feedback / bug report record into top-level /feedback collection.
    * Works for both guests and signed-in users (stores private reply email safely in Firestore
@@ -462,8 +499,16 @@ export class CloudSyncClient {
     return ref.id;
   }
 
-  // ---- Full Two-Way Merge Sync (Settings + Workouts + Routes + Rides + Tombstones) ----
-  async syncAll({ localSettings, localWorkouts, localRoutes, localRides, localTombstones } = {}) {
+  // ---- Full Two-Way Merge Sync (Settings + Training Profile + Workouts + Routes + Rides + Plans + Tombstones) ----
+  async syncAll({
+    localSettings,
+    localTrainingProfile = null,
+    localWorkouts,
+    localRoutes,
+    localRides,
+    localPlans = [],
+    localTombstones,
+  } = {}) {
     if (!this.isSignedIn || !this._db) return null;
     if (this.syncing) return null;
 
@@ -475,27 +520,33 @@ export class CloudSyncClient {
       const { doc, getDoc, collection, getDocs } = this._sdk.fsMod;
       const uid = this.user.uid;
 
-      const [settingsSnap, workoutsSnap, routesSnap, ridesSnap] = await Promise.all([
+      const [settingsSnap, trainingProfileSnap, workoutsSnap, routesSnap, ridesSnap, plansSnap] = await Promise.all([
         getDoc(doc(this._db, 'users', uid, 'profile', 'settings')),
+        getDoc(doc(this._db, 'users', uid, 'profile', 'trainingProfile')),
         getDocs(collection(this._db, 'users', uid, 'workouts')),
         getDocs(collection(this._db, 'users', uid, 'routes')),
         getDocs(collection(this._db, 'users', uid, 'rides')),
+        getDocs(collection(this._db, 'users', uid, 'plans')),
       ]);
 
       const mergedTombstones = {
         workouts: { ...(localTombstones?.workouts || {}) },
         routes: { ...(localTombstones?.routes || {}) },
         rides: { ...(localTombstones?.rides || {}) },
+        plans: { ...(localTombstones?.plans || {}) },
       };
 
       const result = {
         settingsToSaveLocal: null,
+        trainingProfileToSaveLocal: null,
         workoutsToSaveLocal: [],
         routesToSaveLocal: [],
         ridesToSaveLocal: [],
+        plansToSaveLocal: [],
         workoutsToDeleteLocal: [],
         routesToDeleteLocal: [],
         ridesToDeleteLocal: [],
+        plansToDeleteLocal: [],
         mergedTombstones,
         pushedCount: 0,
         pulledCount: 0,
@@ -510,6 +561,18 @@ export class CloudSyncClient {
         result.pulledCount++;
       } else if (localSettings) {
         await this.pushSettings(localSettings);
+        result.pushedCount++;
+      }
+
+      // 1b. Training Profile merge (Progression Levels & PMC snapshot)
+      const cloudProfile = trainingProfileSnap.exists() ? trainingProfileSnap.data() : null;
+      const localProfTs = Number(localTrainingProfile?.updatedAt || 0);
+      const cloudProfTs = Number(cloudProfile?.updatedAt || 0);
+      if (cloudProfile && cloudProfTs >= localProfTs) {
+        result.trainingProfileToSaveLocal = cloudProfile;
+        result.pulledCount++;
+      } else if (localTrainingProfile) {
+        await this.pushTrainingProfile(localTrainingProfile);
         result.pushedCount++;
       }
 
@@ -634,6 +697,16 @@ export class CloudSyncClient {
         deleteCloudFn: (id, ts) => this.deleteRide(id, ts),
         targetLocalSave: result.ridesToSaveLocal,
         targetLocalDelete: result.ridesToDeleteLocal,
+      });
+
+      await mergeCollection({
+        localList: localPlans,
+        cloudSnap: plansSnap,
+        tombMap: mergedTombstones.plans,
+        pushFn: (p) => this.pushPlan(p),
+        deleteCloudFn: (id, ts) => this.deletePlan(id, ts),
+        targetLocalSave: result.plansToSaveLocal,
+        targetLocalDelete: result.plansToDeleteLocal,
       });
 
       this._markSynced();

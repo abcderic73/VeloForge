@@ -59,13 +59,14 @@ export class HomeView {
         ? 'Simulator active'
         : 'None connected';
 
-    // Today's Planned Workout from Intervals.icu (shown when connected & enabled)
-    const todayPlanned = (this.app.intervals.isConnected && this.app.settings.intervalsShowTodayBanner !== false && !ride.active)
-      ? this.app.getTodaysPlannedWorkouts().find((w) => !this.app.isIntervalsWorkoutCompleted(w)) || null
-      : null;
+    // Today's Planned Workout (respects user-selected planSource: auto | veloforge | intervals | off)
+    const todayEntry = !ride.active ? this.app.getActiveTodaysPlannedWorkout() : null;
+    const todayPlanned = todayEntry?.workout || null;
     const todayStats = todayPlanned
       ? summarizeWorkoutSegments(expandWorkoutBlocks(todayPlanned.blocks), ftp)
       : null;
+    const isVfPlanToday = todayEntry?.source === 'veloforge';
+    const pmcCurrent = this.app.getPmcData(30)?.current || null;
 
     const weekly = this.app.getWeeklySummary();
     const units = this.app.settings.units || 'metric';
@@ -130,21 +131,24 @@ export class HomeView {
         </header>
 
         ${todayPlanned && todayStats ? `
-          <section class="today-planned-banner" aria-label="Today's planned workout">
+          <section class="today-planned-banner ${isVfPlanToday ? 'source-veloforge' : ''}" aria-label="Today's planned workout">
             <div class="today-planned-main">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <span class="intervals-mark intervals-mark-sm" aria-hidden="true">ICU</span>
-                <span class="badge" style="background:rgba(16,185,129,0.18);color:#10b981;font-size:11px">Today’s Planned Workout</span>
+                ${isVfPlanToday
+                  ? `<span class="vf-mark vf-mark-sm" aria-hidden="true">VF</span>
+                     <span class="badge" style="background:rgba(56,189,248,0.18);color:var(--accent);font-size:11px">Today’s Adaptive Plan</span>`
+                  : `<span class="intervals-mark intervals-mark-sm" aria-hidden="true">ICU</span>
+                     <span class="badge" style="background:rgba(16,185,129,0.18);color:#10b981;font-size:11px">Today’s Planned Workout</span>`}
                 <span style="font-size:12px;color:var(--text-2)" class="mono">
                   ${formatDurationLong(todayStats.duration)} • ${todayStats.tss} TSS • IF ${todayStats.ifactor.toFixed(2)}
                 </span>
               </div>
               <h3 class="today-planned-title">${esc(todayPlanned.name)}</h3>
-              ${todayPlanned.coachNotes ? `<p class="today-planned-notes">${esc(todayPlanned.coachNotes.slice(0, 160))}${todayPlanned.coachNotes.length > 160 ? '…' : ''}</p>` : ''}
+              ${todayEntry?.notes ? `<p class="today-planned-notes">${esc(todayEntry.notes.slice(0, 160))}${todayEntry.notes.length > 160 ? '…' : ''}</p>` : ''}
             </div>
             <div class="today-planned-actions">
-              <button type="button" class="btn btn-intervals btn-sm" id="home-btn-ride-today">⚡ Ride Today’s Workout</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="home-btn-view-plan">7-Day Plan →</button>
+              <button type="button" class="btn ${isVfPlanToday ? 'btn-primary' : 'btn-intervals'} btn-sm" id="home-btn-ride-today">⚡ Ride Today’s Workout</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="home-btn-view-plan">${isVfPlanToday ? 'Training Plan →' : '7-Day Plan →'}</button>
             </div>
           </section>
         ` : ''}
@@ -206,7 +210,12 @@ export class HomeView {
               <span class="badge" style="font-size:10.5px;background:rgba(56,189,248,0.14);color:var(--accent)">${esc(sourceLabels.join(' + '))}</span>
               ${weekly.outdoorCount > 0 ? `<span style="font-size:11.5px;color:var(--text-2)">${weekly.indoorCount} indoor • ${weekly.outdoorCount} outdoor</span>` : ''}
             </div>
-            <div style="display:flex;align-items:center;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              ${pmcCurrent ? `
+                <button type="button" class="btn btn-ghost btn-sm" id="home-btn-open-plan" style="font-size:11.5px;padding:3px 9px" title="Open Adaptive Training Plan & Fitness (PMC)">
+                  📅 Fitness ${pmcCurrent.ctl.toFixed(0)} • Form ${pmcCurrent.tsb > 0 ? '+' : ''}${pmcCurrent.tsb.toFixed(0)} →
+                </button>
+              ` : ''}
               ${reconnectNeeded.length ? `
                 <button type="button" class="btn btn-ghost btn-sm" id="home-btn-reconnect-ext" style="font-size:11px;padding:3px 8px;color:#facc15" title="Reconnect to grant read permission for outdoor rides">
                   Reconnect ${esc(reconnectNeeded.join(' / '))} for outdoor rides →
@@ -289,11 +298,20 @@ export class HomeView {
     });
 
     this.container.querySelector('#home-btn-ride-today')?.addEventListener('click', () => {
-      if (todayPlanned) this.app.loadWorkoutAndGoToRide(todayPlanned);
+      if (!todayEntry) return;
+      if (todayEntry.source === 'veloforge' && todayEntry.plan && todayEntry.session) {
+        this.app.startPlannedSession(todayEntry.plan, todayEntry.session.id);
+      } else if (todayPlanned) {
+        this.app.loadWorkoutAndGoToRide(todayPlanned);
+      }
     });
 
     this.container.querySelector('#home-btn-view-plan')?.addEventListener('click', () => {
-      this.app.navigate('workouts');
+      this.app.navigate(isVfPlanToday ? 'plan' : 'workouts');
+    });
+
+    this.container.querySelector('#home-btn-open-plan')?.addEventListener('click', () => {
+      this.app.navigate('plan');
     });
 
     this.container.querySelector('#home-btn-edit-name')?.addEventListener('click', () => {

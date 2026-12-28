@@ -3775,3 +3775,448 @@ button, input, select, textarea {
     align-items: stretch;
   }
 }
+
+/* ---------- Adaptive Training Plan & PMC View ---------- */
+.plan-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.plan-stat-sub {
+  font-size: 11px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+.plan-pmc-chart-wrap {
+  position: relative;
+  width: 100%;
+  height: 190px;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.plan-pmc-chart-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.plan-top-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 16px;
+}
+
+.progression-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progression-row {
+  display: grid;
+  grid-template-columns: 122px 1fr 36px;
+  align-items: center;
+  gap: 10px;
+}
+
+.progression-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.progression-bar-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.progression-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.progression-val {
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-0);
+}
+
+.plan-ai-preview-box {
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.plan-wiz-section {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.plan-wiz-section:first-of-type {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.plan-wiz-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+  margin-bottom: 10px;
+}
+
+.plan-discipline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.plan-discipline-card {
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.plan-discipline-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.plan-discipline-card.active {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.plan-disc-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+
+.plan-disc-icon {
+  font-size: 16px;
+}
+
+.plan-disc-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-0);
+}
+
+.plan-disc-desc {
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.plan-days-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.plan-day-pill {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-0);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.plan-day-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #090d14;
+}
+
+:root[data-theme="light"] .plan-day-pill.active {
+  color: #ffffff;
+}
+
+.plan-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.plan-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--success));
+  transition: width 0.3s ease;
+}
+
+.plan-phases-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plan-phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.plan-phase-chip.active {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--text-0);
+  font-weight: 700;
+}
+
+.plan-weeks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.plan-week-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.plan-week-group:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.plan-week-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.plan-sessions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 12px;
+}
+
+.plan-session-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  transition: border-color 0.15s ease;
+}
+
+.plan-session-card.is-today {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.28);
+}
+
+.plan-session-card.status-completed {
+  border-color: rgba(34, 197, 94, 0.38);
+  opacity: 0.9;
+}
+
+.plan-session-card.status-skipped {
+  opacity: 0.6;
+}
+
+.plan-sess-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.plan-sess-date {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.plan-sess-date.today {
+  color: var(--accent);
+}
+
+.plan-sess-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plan-focus-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.plan-sess-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-0);
+}
+
+.plan-sess-thumb {
+  width: 100%;
+  height: 44px;
+  border-radius: 6px;
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.plan-sess-thumb canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.plan-sess-note {
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.4;
+  flex: 1;
+}
+
+.plan-sess-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.vf-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.vf-mark-sm {
+  padding: 1px 5px;
+  font-size: 10px;
+}
+
+.today-planned-banner.source-veloforge {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.12), rgba(15, 22, 35, 0.94));
+}
+
+:root[data-theme="light"] .today-planned-banner.source-veloforge {
+  background: linear-gradient(90deg, rgba(2, 132, 199, 0.1), rgba(255, 255, 255, 0.97));
+}
+
+/* ---------- Post-Ride 1-Tap RPE Picker ---------- */
+.rpe-picker {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+}
+
+.rpe-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.rpe-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+}
+
+.rpe-btn {
+  padding: 6px 0;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-1);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.rpe-btn:hover {
+  border-color: var(--accent);
+}
+
+.rpe-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #090d14;
+}
+
+:root[data-theme="light"] .rpe-btn.active {
+  color: #ffffff;
+}
+
+.rpe-legend {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-2);
+  margin-top: 5px;
+}
+
+@media (max-width: 900px) {
+  .plan-top-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .rpe-grid {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}

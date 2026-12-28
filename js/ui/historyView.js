@@ -83,6 +83,8 @@ export class HistoryView {
                 <h3 class="card-title" style="font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                   <span>${esc(selected.title || 'Indoor Ride')}</span>
                   ${selected.rpe ? `<span class="badge" style="background:rgba(56,189,248,0.16);color:var(--accent);font-size:11px">RPE ${selected.rpe}/10</span>` : ''}
+                  ${selected.compliance?.scorePct != null ? `<span class="badge" style="background:rgba(34,197,94,0.16);color:#22c55e;font-size:11px">Compliance ${selected.compliance.scorePct}%</span>` : ''}
+                  ${selected.compliance?.aerobicDecouplingPct != null ? `<span class="badge" style="background:rgba(245,158,11,0.14);color:#f59e0b;font-size:11px" title="Aerobic Decoupling (Pw:Hr drift). Under 5% indicates strong aerobic durability.">Pw:Hr ${selected.compliance.aerobicDecouplingPct > 0 ? '+' : ''}${selected.compliance.aerobicDecouplingPct}%</span>` : ''}
                   ${selected.simulated ? `<span class="badge" style="background:rgba(168,85,247,0.18);color:#c084fc;font-size:11px">🎮 Simulated</span>` : ''}
                 </h3>
                 <div class="card-sub">${new Date(selected.startedAt).toLocaleString()} • FTP used: ${selected.ftpUsed || ftp} W${selected.laps?.length > 1 ? ` • ${selected.laps.length} laps` : ''}</div>

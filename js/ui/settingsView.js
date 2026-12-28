@@ -52,6 +52,7 @@ export class SettingsView {
           ${cloud.isSignedIn ? `
             <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-1);margin-top:2px">
               <span>⚙️ Profile &amp; Zones</span>
+              <span>📅 <strong>${(this.app.trainingPlans || []).length}</strong> Training Plans</span>
               <span>📊 <strong>${this.app.customWorkouts.length}</strong> Custom Workouts</span>
               <span>🗺️ <strong>${this.app.customRoutes.length}</strong> Uploaded Routes</span>
               <span>📁 <strong>${this.app.rides.length}</strong> Saved Rides</span>
@@ -123,6 +124,16 @@ export class SettingsView {
                 <option value="sensor" ${s.speedSource === 'sensor' ? 'selected' : ''}>Trainer / Wheel Sensor (Raw Flywheel)</option>
               </select>
               <span class="field-hint">Power-based speed works consistently with Zwift Cog single-gear setups and traditional cassettes alike.</span>
+            </div>
+            <div class="field">
+              <label for="set-plan-source">Today’s Planned Workout Source</label>
+              <select class="select" id="set-plan-source">
+                <option value="auto" ${(s.planSource || 'auto') === 'auto' ? 'selected' : ''}>Auto (VeloForge Plan first, else Intervals.icu)</option>
+                <option value="veloforge" ${s.planSource === 'veloforge' ? 'selected' : ''}>VeloForge Adaptive Plan Only</option>
+                <option value="intervals" ${s.planSource === 'intervals' ? 'selected' : ''}>Intervals.icu Plan Only</option>
+                <option value="off" ${s.planSource === 'off' ? 'selected' : ''}>Hidden (Off)</option>
+              </select>
+              <span class="field-hint">Controls which calendar drives the Today’s Planned Workout banner on Home &amp; Ride Dashboard.</span>
             </div>
             <div class="field">
               <label>Ride Helpers</label>
@@ -471,6 +482,7 @@ export class SettingsView {
         powerSmoothingSec: Number(this.container.querySelector('#set-smooth').value) || 3,
         units: this.container.querySelector('#set-units').value,
         speedSource: this.container.querySelector('#set-speed-source').value,
+        planSource: this.container.querySelector('#set-plan-source').value,
         stravaAutoUpload: this.container.querySelector('#set-strava-auto').checked,
         stravaIncludeGps: this.container.querySelector('#set-strava-gps').checked,
         intervalsAutoSync: this.container.querySelector('#set-intervals-autosync').checked,

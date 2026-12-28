@@ -755,3 +755,118 @@ export function drawRouteMinimap(canvas, { route, distanceM = 0 }) {
   ctx.fill();
   ctx.stroke();
 }
+
+/**
+ * Draw Performance Management Chart (CTL Fitness, ATL Fatigue, TSB Form + Daily TSS bars)
+ */
+export function drawPmcChart(canvas, series = []) {
+  const prep = prepCanvas(canvas);
+  if (!prep || !Array.isArray(series) || series.length === 0) return;
+  const { ctx, w, h } = prep;
+  const pal = chartPalette();
+
+  const padL = 36;
+  const padR = 14;
+  const padT = 14;
+  const padB = 24;
+  const plotW = Math.max(20, w - padL - padR);
+  const plotH = Math.max(20, h - padT - padB);
+
+  let maxLoad = 40;
+  let minVal = -15;
+  let maxTss = 80;
+  for (const pt of series) {
+    if (pt.ctl > maxLoad) maxLoad = pt.ctl;
+    if (pt.atl > maxLoad) maxLoad = pt.atl;
+    if (pt.tsb > maxLoad) maxLoad = pt.tsb;
+    if (pt.tsb < minVal) minVal = pt.tsb;
+    if (pt.tss > maxTss) maxTss = pt.tss;
+  }
+  maxLoad = Math.ceil((maxLoad * 1.12) / 10) * 10;
+  minVal = Math.floor((Math.min(-10, minVal) * 1.15) / 10) * 10;
+  const span = Math.max(20, maxLoad - minVal);
+
+  const xAt = (i) => padL + (series.length <= 1 ? plotW / 2 : (i / (series.length - 1)) * plotW);
+  const yAt = (v) => padT + plotH * (1 - (v - minVal) / span);
+
+  // Horizontal grid lines
+  ctx.font = '10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  const gridSteps = 4;
+  for (let i = 0; i <= gridSteps; i++) {
+    const val = minVal + (span * i) / gridSteps;
+    const y = yAt(val);
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+
+    ctx.fillStyle = pal.label;
+    ctx.fillText(String(Math.round(val)), padL - 6, y);
+  }
+
+  // Zero baseline (TSB = 0)
+  const zeroY = yAt(0);
+  ctx.strokeStyle = pal.ftpLine;
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, zeroY);
+  ctx.lineTo(w - padR, zeroY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Daily TSS subtle background bars (anchored at bottom)
+  const barW = Math.max(2, Math.min(8, (plotW / Math.max(1, series.length)) * 0.55));
+  ctx.fillStyle = isLightTheme() ? 'rgba(100, 116, 139, 0.22)' : 'rgba(148, 163, 184, 0.2)';
+  for (let i = 0; i < series.length; i++) {
+    const tss = series[i].tss || 0;
+    if (tss <= 0) continue;
+    const bh = Math.max(2, (tss / Math.max(100, maxTss)) * (plotH * 0.42));
+    ctx.fillRect(xAt(i) - barW / 2, padT + plotH - bh, barW, bh);
+  }
+
+  const drawLine = (key, color, lineWidth = 2, fillZero = false) => {
+    ctx.beginPath();
+    for (let i = 0; i < series.length; i++) {
+      const x = xAt(i);
+      const y = yAt(series[i][key] || 0);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    if (fillZero && series.length > 1) {
+      ctx.lineTo(xAt(series.length - 1), zeroY);
+      ctx.lineTo(xAt(0), zeroY);
+      ctx.closePath();
+      ctx.fillStyle = isLightTheme() ? 'rgba(34, 197, 94, 0.08)' : 'rgba(34, 197, 94, 0.1)';
+      ctx.fill();
+    }
+  };
+
+  // TSB (Form), ATL (Fatigue), CTL (Fitness)
+  drawLine('tsb', '#22c55e', 1.6, true);
+  drawLine('atl', '#f43f5e', 1.8, false);
+  drawLine('ctl', '#38bdf8', 2.4, false);
+
+  // X-axis date ticks (start, mid, end)
+  ctx.fillStyle = pal.label;
+  ctx.textBaseline = 'top';
+  const tickIdxs = series.length >= 3
+    ? [0, Math.floor(series.length / 2), series.length - 1]
+    : [0, series.length - 1];
+  for (let t = 0; t < tickIdxs.length; t++) {
+    const idx = tickIdxs[t];
+    const d = series[idx]?.date || '';
+    const label = d.slice(5); // MM-DD
+    ctx.textAlign = t === 0 ? 'left' : t === tickIdxs.length - 1 ? 'right' : 'center';
+    ctx.fillText(label, xAt(idx), padT + plotH + 6);
+  }
+}

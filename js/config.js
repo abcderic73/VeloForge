@@ -119,6 +119,8 @@ export const DEFAULT_SETTINGS = {
   intervalsIncludeGps: true,  // Include Virtual Ride GPS map & elevation on Intervals.icu upload
   intervalsSyncFtp: false,    // Opt-in sync of VeloForge FTP with Intervals.icu cycling FTP
   intervalsShowTodayBanner: true, // Show Today's Planned Workout banner on Home & Ride Dashboard
+  planSource: 'auto',         // 'auto' | 'veloforge' | 'intervals' | 'off' — user-selected source for Today's Planned Workout
+  planShowTodayBanner: true,  // Show Today's Planned Workout banner on Home & Ride Dashboard
 };
 
 export const STRAVA_CONFIG = {
