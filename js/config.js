@@ -149,6 +149,14 @@ export const FEEDBACK_CONFIG = {
   repo: 'abcderic73/VeloForge',
 };
 
+export const AI_COACH_CONFIG = {
+  workerUrl: 'https://veloforge-ai-coach.ericbuyscoffee.workers.dev',
+  freeDailyLimit: 10,
+  supporterDailyLimit: 50,
+  oneTimeSupportDays: 30,
+  supporterUrl: 'https://buymeacoffee.com/veloforge',
+};
+
 export const DESKTOP_CONFIG = {
   latestVersion: '1.0.3',
   windowsInstallerUrl: 'https://github.com/abcderic73/VeloForge/releases/download/desktop-win/VeloForge-Setup.exe',

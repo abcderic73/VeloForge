@@ -7,6 +7,8 @@ import { expandWorkoutBlocks, serializeToZWO } from '../workouts/parser.js';
 import { summarizeWorkoutSegments, formatDurationLong, getPowerZoneByFraction } from '../utils/metrics.js';
 import { drawWorkoutThumb } from '../charts/canvasCharts.js';
 import { downloadBlob } from '../utils/download.js';
+import { AI_COACH_CONFIG } from '../config.js';
+import { isNativeAndroidApp, formatQuotaResetCountdown } from '../integrations/aiCoach.js';
 
 function defaultDraft() {
   return {
@@ -27,6 +29,9 @@ export class BuilderView {
     this.container = container;
     this.app = app;
     this.draft = defaultDraft();
+    this.aiPrompt = '';
+    this.aiBusy = false;
+    this.aiError = null;
   }
 
   loadWorkout(workout) {
@@ -48,9 +53,77 @@ export class BuilderView {
     const ftp = this.app.settings.ftp || 250;
     const segments = expandWorkoutBlocks(this.draft.blocks);
     const stats = summarizeWorkoutSegments(segments, ftp);
+    const signedIn = this.app.cloud?.isSignedIn;
+    const quota = this.app.aiCoach?.quota;
+    const isAndroid = isNativeAndroidApp();
+    const limit = quota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
+    const remaining = quota?.remaining ?? limit;
+    const exhausted = Boolean(signedIn && quota && remaining <= 0);
+    const quotaPillCls = exhausted ? 'exhausted' : remaining <= 2 ? 'low' : '';
 
     this.container.innerHTML = `
       <div class="builder-layout">
+        <!-- AI Workout Generator (Layer B) -->
+        <div class="card ai-coach-card">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+            <div>
+              <h3 class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span>✨ Generate Workout with AI</span>
+                ${signedIn ? `
+                  <span class="ai-quota-pill ${quotaPillCls}">
+                    ${quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}
+                  </span>
+                ` : `
+                  <span class="ai-quota-pill">10 free/day when signed in</span>
+                `}
+              </h3>
+              <div class="card-sub">Describe any session — VeloForge builds validated %FTP blocks straight into the editor below.</div>
+            </div>
+            ${!signedIn ? `
+              <button type="button" class="btn btn-primary btn-sm" id="bv-ai-signin">Sign In to Use AI</button>
+            ` : ''}
+          </div>
+
+          <div class="ai-prompt-row">
+            <input
+              class="input"
+              id="bv-ai-prompt"
+              type="text"
+              maxlength="400"
+              placeholder="e.g. 45-min Sweet Spot with 15s sprints every 5 min and a 10-min warmup"
+              value="${esc(this.aiPrompt)}"
+              ${this.aiBusy || exhausted ? 'disabled' : ''}
+            />
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="bv-ai-generate"
+              ${this.aiBusy || exhausted ? 'disabled' : ''}
+            >
+              ${this.aiBusy ? 'Generating…' : '✨ Generate'}
+            </button>
+          </div>
+
+          <div class="ai-chips-row">
+            <button type="button" class="ai-chip" data-bv-chip="45-minute Sweet Spot session with 3x10 min at 88-92% FTP and 15-second sprints">45m Sweet Spot + Sprints</button>
+            <button type="button" class="ai-chip" data-bv-chip="60-minute climbing threshold over-unders: 3x12 min alternating 2 min at 95% and 1 min at 105% FTP">60m Climbing Over-Unders</button>
+            <button type="button" class="ai-chip" data-bv-chip="35-minute active recovery spin around 52% FTP with 4x30s high-cadence spin-ups">35m Recovery Spin-Ups</button>
+          </div>
+
+          ${exhausted ? `
+            <div class="ai-limit-banner">
+              <span>Daily AI Coach limit reached (resets in <strong>${esc(formatQuotaResetCountdown(quota.resetsAt))}</strong>). The manual block editor remains unlimited.</span>
+              ${!isAndroid ? `
+                <a class="btn btn-coffee btn-sm" href="${AI_COACH_CONFIG.supporterUrl}" target="_blank" rel="noopener">☕ Support for 50/day</a>
+              ` : `<span style="font-size:11.5px;color:var(--text-2)">Manage your account on the web or desktop app.</span>`}
+            </div>
+          ` : ''}
+
+          ${this.aiError ? `
+            <div class="ai-error-banner">${esc(this.aiError)}</div>
+          ` : ''}
+        </div>
+
         <!-- Workout Metadata & Actions -->
         <div class="card">
           <div class="card-header">
@@ -195,6 +268,59 @@ export class BuilderView {
   }
 
   _bindEvents() {
+    this.container.querySelector('#bv-ai-signin')?.addEventListener('click', () => {
+      this.app.openAuthModal('signin');
+    });
+
+    const aiInput = this.container.querySelector('#bv-ai-prompt');
+    aiInput?.addEventListener('input', (e) => { this.aiPrompt = e.target.value; });
+
+    this.container.querySelectorAll('[data-bv-chip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.aiPrompt = btn.dataset.bvChip;
+        if (aiInput) aiInput.value = this.aiPrompt;
+      });
+    });
+
+    const runAiGenerate = async () => {
+      const prompt = (aiInput?.value || this.aiPrompt || '').trim();
+      this.aiPrompt = prompt;
+      if (!prompt) {
+        this.aiError = 'Describe the workout you want to generate first.';
+        this.render();
+        return;
+      }
+      this.aiBusy = true;
+      this.aiError = null;
+      this.render();
+      try {
+        const res = await this.app.generateAiWorkout(prompt);
+        this.draft = {
+          id: null,
+          name: res.workout.name,
+          category: res.workout.category,
+          description: res.workout.description,
+          blocks: res.workout.blocks,
+        };
+        this.aiBusy = false;
+        this.aiError = null;
+        this.render();
+        this.app.toast(`Generated "${res.workout.name}" — review, save, or ride now!`, 'success');
+      } catch (err) {
+        this.aiBusy = false;
+        this.aiError = err?.message || 'Could not generate workout.';
+        this.render();
+      }
+    };
+
+    this.container.querySelector('#bv-ai-generate')?.addEventListener('click', runAiGenerate);
+    aiInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !this.aiBusy) {
+        e.preventDefault();
+        runAiGenerate();
+      }
+    });
+
     this.container.querySelector('#bv-name').addEventListener('input', (e) => { this.draft.name = e.target.value; });
     this.container.querySelector('#bv-cat').addEventListener('change', (e) => { this.draft.category = e.target.value; });
     this.container.querySelector('#bv-desc').addEventListener('input', (e) => { this.draft.description = e.target.value; });

@@ -249,7 +249,8 @@
       <ul>
         <li><strong>GitHub Pages</strong> &mdash; hosts the static web application.</li>
         <li><strong>Google Firebase (Authentication &amp; Cloud Firestore)</strong> &mdash; powers optional Cloud Sync and feedback storage.</li>
-        <li><strong>Cloudflare Workers</strong> &mdash; handles stateless OAuth token exchange, refresh, and activity upload proxying for Strava.</li>
+        <li><strong>Cloudflare Workers &amp; KV</strong> &mdash; handles stateless Strava OAuth/upload proxying, Firebase token verification, and daily AI Coach usage quota counters.</li>
+        <li><strong>Google Gemini API (Opt-In AI Coach)</strong> &mdash; invoked only when a signed-in user explicitly triggers an AI Coach action (AI Workout Generation, Week Adaptation, or Ride Debrief). Only compact numerical summaries (e.g., FTP, CTL/ATL/TSB, NP/IF/TSS, RPE, zone percentages, and your prompt) are sent &mdash; raw 1Hz telemetry streams and GPS coordinates are never transmitted, and prompt transcripts are not stored on our Worker.</li>
       </ul>
 
       <h2 id="delete-account">7. Data Retention, Export &amp; Account Deletion</h2>

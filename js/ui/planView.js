@@ -19,6 +19,8 @@ import { formatLocalYmd, diffDaysYmd, parseLocalYmd } from '../training/pmc.js';
 import { formatDurationLong, summarizeWorkoutSegments } from '../utils/metrics.js';
 import { expandWorkoutBlocks } from '../workouts/parser.js';
 import { drawPmcChart, drawWorkoutThumb } from '../charts/canvasCharts.js';
+import { AI_COACH_CONFIG } from '../config.js';
+import { isNativeAndroidApp, formatQuotaResetCountdown } from '../integrations/aiCoach.js';
 
 const CATEGORY_COLORS = {
   Recovery: '#94a3b8',
@@ -61,6 +63,10 @@ export class PlanView {
     this.pmcDays = 90;
     this.weekFilter = 'upcoming'; // 'upcoming' | 'all' | weekNumber
     this.showWizard = false;
+    this.aiMessage = '';
+    this.aiBusy = false;
+    this.aiError = null;
+    this.aiProposal = null;
 
     // Wizard draft state
     this.wizardDraft = {
@@ -204,16 +210,7 @@ export class PlanView {
               </div>
             </div>
 
-            <div class="plan-ai-preview-box">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                <strong style="font-size:12.5px;color:var(--text-0)">🤖 Adaptive Engine Active (100% Offline)</strong>
-                <span class="badge" style="background:rgba(56,189,248,0.16);color:var(--accent);font-size:10.5px">Layer A Live</span>
-              </div>
-              <p style="margin:5px 0 0;font-size:12px;color:var(--text-2);line-height:1.45">
-                Every saved ride updates your Fitness/Fatigue, Progression Levels, and automatically eases or upgrades upcoming workouts.
-                Cloudflare AI Coach chat &amp; custom prompt workouts will plug directly into this plan in the next update.
-              </p>
-            </div>
+            ${this._renderAiCoachBox(activePlan)}
           </section>
         </div>
 
@@ -240,6 +237,130 @@ export class PlanView {
         });
       }
     });
+  }
+
+  _renderAiCoachBox(activePlan) {
+    const signedIn = this.app.cloud?.isSignedIn;
+    const quota = this.app.aiCoach?.quota;
+    const isAndroid = isNativeAndroidApp();
+    const limit = quota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
+    const used = quota?.used ?? 0;
+    const remaining = quota?.remaining ?? limit;
+    const isSupporter = quota?.tier === 'supporter';
+    const exhausted = Boolean(signedIn && quota && remaining <= 0);
+    const pctUsed = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+    const pillCls = exhausted ? 'exhausted' : remaining <= 2 ? 'low' : '';
+
+    const allWorkouts = this.app.getAllWorkouts();
+    const byId = new Map(allWorkouts.map((w) => [w.id, w]));
+
+    return `
+      <div class="plan-ai-preview-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:12.5px;color:var(--text-0)">🤖 AI Coach — Adapt My Week</strong>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            ${isSupporter ? `<span class="badge" style="background:rgba(245,158,11,0.18);color:#f59e0b;font-size:10.5px">${isAndroid ? '★ Supporter' : '☕ Supporter'}</span>` : ''}
+            ${signedIn ? `
+              <span class="ai-quota-pill ${pillCls}">
+                ${quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}
+              </span>
+            ` : `<span class="ai-quota-pill">10 free/day</span>`}
+          </div>
+        </div>
+
+        ${signedIn && quota ? `
+          <div style="margin-top:7px">
+            <div class="ai-quota-bar-track">
+              <div class="ai-quota-bar-fill ${pillCls}" style="width:${pctUsed}%"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:var(--text-2);margin-top:3px;flex-wrap:wrap">
+              <span>${used} of ${limit} AI actions used today • resets in ${esc(formatQuotaResetCountdown(quota.resetsAt))}</span>
+              ${!isSupporter && !isAndroid ? `
+                <a href="${AI_COACH_CONFIG.supporterUrl}" target="_blank" rel="noopener" style="color:#f59e0b;font-weight:700;text-decoration:none">☕ Unlock 50/day →</a>
+              ` : ''}
+            </div>
+          </div>
+        ` : ''}
+
+        ${!signedIn ? `
+          <p style="margin:7px 0 8px;font-size:12px;color:var(--text-2);line-height:1.45">
+            Sign in to your free VeloForge account to ask AI Coach to rebalance your week around fatigue, travel, or tight schedules (10 free actions/day). Your offline Adaptive Engine stays unlimited.
+          </p>
+          <button type="button" class="btn btn-primary btn-sm" id="pv-ai-signin">Sign In to Unlock AI Coach</button>
+        ` : !activePlan ? `
+          <p style="margin:7px 0 0;font-size:12px;color:var(--text-2);line-height:1.45">
+            Generate your adaptive training plan below first — then ask AI Coach anytime to reshuffle workouts around your schedule or leg feel.
+          </p>
+        ` : `
+          <div class="ai-prompt-row" style="margin-top:8px">
+            <input
+              class="input"
+              id="pv-ai-msg"
+              type="text"
+              maxlength="400"
+              placeholder="e.g. Legs feel heavy today and I only have 45 min tomorrow"
+              value="${esc(this.aiMessage)}"
+              ${this.aiBusy || exhausted ? 'disabled' : ''}
+            />
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              id="pv-ai-ask"
+              ${this.aiBusy || exhausted ? 'disabled' : ''}
+            >
+              ${this.aiBusy ? 'Thinking…' : '✨ Ask Coach'}
+            </button>
+          </div>
+
+          <div class="ai-chips-row">
+            <button type="button" class="ai-chip" data-pv-chip="My legs feel heavy and fatigued today — ease up the next couple of sessions.">Legs feel heavy</button>
+            <button type="button" class="ai-chip" data-pv-chip="I only have 45 minutes for my next scheduled workout — swap to a shorter equivalent.">Only 45m next ride</button>
+            <button type="button" class="ai-chip" data-pv-chip="I missed my last session and want to stay on track without overloading this week.">Rebalance missed ride</button>
+          </div>
+
+          ${exhausted ? `
+            <div class="ai-limit-banner">
+              <span>Daily limit reached (resets in <strong>${esc(formatQuotaResetCountdown(quota.resetsAt))}</strong>). Local 1-click <strong>🔄 Adapt</strong> controls remain unlimited.</span>
+              ${!isAndroid ? `
+                <a class="btn btn-coffee btn-sm" href="${AI_COACH_CONFIG.supporterUrl}" target="_blank" rel="noopener">☕ Support for 50/day</a>
+              ` : `<span style="font-size:11px;color:var(--text-2)">Manage your account on the web or desktop app.</span>`}
+            </div>
+          ` : ''}
+
+          ${this.aiError ? `<div class="ai-error-banner">${esc(this.aiError)}</div>` : ''}
+
+          ${this.aiProposal ? `
+            <div class="ai-proposal-box">
+              <div style="font-size:12.5px;font-weight:700;color:var(--text-0)">${esc(this.aiProposal.summary)}</div>
+              ${this.aiProposal.coachNote ? `<p style="margin:5px 0 8px;font-size:12px;color:var(--text-1);line-height:1.45">${esc(this.aiProposal.coachNote)}</p>` : ''}
+              ${this.aiProposal.changes?.length ? `
+                <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:9px">
+                  ${this.aiProposal.changes.map((ch) => {
+                    const sess = activePlan.sessions.find((s) => s.id === ch.sessionId);
+                    const newW = ch.workoutId ? byId.get(ch.workoutId) : null;
+                    const label = ch.action === 'swap' && newW
+                      ? `${sess?.workoutName || ch.sessionId} → <strong>${esc(newW.name)}</strong>`
+                      : `${sess?.workoutName || ch.sessionId} → <strong>${esc(ch.action)}</strong>`;
+                    return `
+                      <div style="font-size:11.5px;padding:6px 8px;border-radius:6px;background:var(--bg-1);border:1px solid var(--border)">
+                        <div><span class="mono" style="color:var(--text-2)">${esc(sess?.date || '')}</span> • ${label}</div>
+                        ${ch.reason ? `<div style="color:var(--text-2);margin-top:2px">${esc(ch.reason)}</div>` : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-success btn-sm" id="pv-ai-apply">✓ Apply ${this.aiProposal.changes.length} Change${this.aiProposal.changes.length === 1 ? '' : 's'}</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="pv-ai-discard">Dismiss</button>
+                </div>
+              ` : `
+                <button type="button" class="btn btn-ghost btn-sm" id="pv-ai-discard">Dismiss</button>
+              `}
+            </div>
+          ` : ''}
+        `}
+      </div>
+    `;
   }
 
   _renderWizard(existingPlan, cur) {
@@ -536,6 +657,65 @@ export class PlanView {
     // Plan source selector
     this.container.querySelector('#pv-plan-source')?.addEventListener('change', async (ev) => {
       await this.app.updateSettings({ planSource: ev.target.value });
+      this.render();
+    });
+
+    // AI Coach events
+    this.container.querySelector('#pv-ai-signin')?.addEventListener('click', () => {
+      this.app.openAuthModal('signin');
+    });
+
+    const aiMsgInput = this.container.querySelector('#pv-ai-msg');
+    aiMsgInput?.addEventListener('input', (ev) => { this.aiMessage = ev.target.value; });
+
+    this.container.querySelectorAll('[data-pv-chip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.aiMessage = btn.dataset.pvChip;
+        if (aiMsgInput) aiMsgInput.value = this.aiMessage;
+      });
+    });
+
+    const askCoach = async () => {
+      const msg = (aiMsgInput?.value || this.aiMessage || '').trim();
+      this.aiMessage = msg;
+      if (!msg) {
+        this.aiError = 'Tell AI Coach how you feel or what changed this week.';
+        this.render();
+        return;
+      }
+      this.aiBusy = true;
+      this.aiError = null;
+      this.render();
+      try {
+        const res = await this.app.askAiCoachAdaptWeek(msg);
+        this.aiProposal = res.adaptation;
+        this.aiBusy = false;
+        this.render();
+      } catch (err) {
+        this.aiBusy = false;
+        this.aiError = err?.message || 'AI Coach could not adapt your week right now.';
+        this.render();
+      }
+    };
+
+    this.container.querySelector('#pv-ai-ask')?.addEventListener('click', askCoach);
+    aiMsgInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !this.aiBusy) {
+        ev.preventDefault();
+        askCoach();
+      }
+    });
+
+    this.container.querySelector('#pv-ai-apply')?.addEventListener('click', async () => {
+      if (!activePlan || !this.aiProposal?.changes?.length) return;
+      await this.app.applyAiWeekAdaptations(activePlan.id, this.aiProposal.changes);
+      this.aiProposal = null;
+      this.aiMessage = '';
+      this.render();
+    });
+
+    this.container.querySelector('#pv-ai-discard')?.addEventListener('click', () => {
+      this.aiProposal = null;
       this.render();
     });
 

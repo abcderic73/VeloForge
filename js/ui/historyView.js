@@ -2,7 +2,7 @@
 // Ride History View (IndexedDB Rides, Zone Breakdown, .FIT & .TCX Export)
 // ============================================================================
 
-import { POWER_ZONES } from '../config.js';
+import { POWER_ZONES, AI_COACH_CONFIG } from '../config.js';
 import {
   formatDuration,
   formatDistance,
@@ -16,6 +16,7 @@ import {
 import { drawHistoryDetailChart } from '../charts/canvasCharts.js';
 import { downloadFit } from '../export/fit.js';
 import { downloadTcx } from '../export/tcx.js';
+import { isNativeAndroidApp, formatQuotaResetCountdown } from '../integrations/aiCoach.js';
 
 export class HistoryView {
   constructor(container, app) {
@@ -23,6 +24,8 @@ export class HistoryView {
     this.app = app;
     this.selectedRideId = null;
     this.includeGpsOnExport = true;
+    this.debriefBusyRideId = null;
+    this.debriefError = null;
   }
 
   render() {
@@ -156,6 +159,8 @@ export class HistoryView {
               </div>
             </div>
           </div>
+
+          ${!selected.simulated ? this._renderCoachDebriefCard(selected) : ''}
 
           <div class="chart-card">
             <div class="card-header" style="margin-bottom:8px">
@@ -322,6 +327,25 @@ export class HistoryView {
       this.app.openEditRideModal(selected.id);
     });
 
+    this.container.querySelector('#hv-btn-debrief-signin')?.addEventListener('click', () => {
+      this.app.openAuthModal('signin');
+    });
+
+    this.container.querySelector('#hv-btn-debrief')?.addEventListener('click', async () => {
+      this.debriefBusyRideId = selected.id;
+      this.debriefError = null;
+      this.render();
+      try {
+        await this.app.generateRideDebrief(selected.id);
+        this.debriefBusyRideId = null;
+        this.render();
+      } catch (err) {
+        this.debriefBusyRideId = null;
+        this.debriefError = err?.message || 'Could not generate Coach Debrief.';
+        this.render();
+      }
+    });
+
     this.container.querySelector('#hv-btn-fit').addEventListener('click', () => {
       const includeGps = hasGps ? this.includeGpsOnExport : false;
       downloadFit(selected, { includeGps });
@@ -354,6 +378,77 @@ export class HistoryView {
       this.selectedRideId = null;
       this.render();
     });
+  }
+
+  _renderCoachDebriefCard(ride) {
+    const debrief = ride.coachDebrief || null;
+    const signedIn = this.app.cloud?.isSignedIn;
+    const quota = this.app.aiCoach?.quota;
+    const isAndroid = isNativeAndroidApp();
+    const limit = quota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
+    const remaining = quota?.remaining ?? limit;
+    const exhausted = Boolean(signedIn && quota && remaining <= 0);
+    const busy = this.debriefBusyRideId === ride.id;
+    const pillCls = exhausted ? 'exhausted' : remaining <= 2 ? 'low' : '';
+
+    return `
+      <div class="card ai-coach-card">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px;margin-bottom:${debrief ? '10px' : '4px'}">
+          <div>
+            <h3 class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span>🧠 AI Coach Debrief</span>
+              ${debrief
+                ? `<span class="badge" style="background:rgba(34,197,94,0.16);color:#22c55e;font-size:10.5px">Cached (0 actions)</span>`
+                : signedIn
+                  ? `<span class="ai-quota-pill ${pillCls}">${quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}</span>`
+                  : `<span class="ai-quota-pill">10 free/day when signed in</span>`}
+            </h3>
+            <div class="card-sub">
+              ${debrief
+                ? `Generated ${new Date(debrief.generatedAt || Date.now()).toLocaleDateString()} from ride summary metrics (no raw telemetry uploaded).`
+                : 'Get a personalized analysis of your pacing, zone work, HR drift, and next-day recovery.'}
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${!signedIn ? `
+              <button type="button" class="btn btn-primary btn-sm" id="hv-btn-debrief-signin">Sign In for Debrief</button>
+            ` : `
+              <button type="button" class="btn ${debrief ? 'btn-ghost' : 'btn-primary'} btn-sm" id="hv-btn-debrief" ${busy || exhausted ? 'disabled' : ''}>
+                ${busy ? 'Analyzing…' : debrief ? '↻ Regenerate' : '✨ Analyze Ride'}
+              </button>
+            `}
+          </div>
+        </div>
+
+        ${debrief ? `
+          <div class="ai-debrief-body">
+            <div class="ai-debrief-headline">${esc(debrief.headline)}</div>
+            <ul class="ai-debrief-list">
+              ${(debrief.takeaways || []).map((t) => `<li>${esc(t)}</li>`).join('')}
+            </ul>
+            <div class="ai-debrief-footer-grid">
+              <div class="ai-debrief-tip">
+                <strong>Recovery:</strong> ${esc(debrief.recoveryTip)}
+              </div>
+              <div class="ai-debrief-tip">
+                <strong>Next 24–48h:</strong> ${esc(debrief.nextStep)}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${exhausted && !debrief ? `
+          <div class="ai-limit-banner" style="margin-top:8px">
+            <span>Daily AI Coach limit reached (resets in <strong>${esc(formatQuotaResetCountdown(quota.resetsAt))}</strong>).</span>
+            ${!isAndroid ? `
+              <a class="btn btn-coffee btn-sm" href="${AI_COACH_CONFIG.supporterUrl}" target="_blank" rel="noopener">☕ Support for 50/day</a>
+            ` : `<span style="font-size:11.5px;color:var(--text-2)">Manage your account on the web or desktop app.</span>`}
+          </div>
+        ` : ''}
+
+        ${this.debriefError ? `<div class="ai-error-banner" style="margin-top:8px">${esc(this.debriefError)}</div>` : ''}
+      </div>
+    `;
   }
 }
 

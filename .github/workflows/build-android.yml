@@ -6,11 +6,11 @@ on:
       version_code:
         description: 'Android versionCode (integer, must increase for each Play Store upload)'
         required: false
-        default: '3'
+        default: '4'
       version_name:
-        description: 'Android versionName (e.g. 2.0.0)'
+        description: 'Android versionName (e.g. 3.5.0)'
         required: false
-        default: '2.0.0'
+        default: '3.5.0'
   push:
     tags:
       - 'android-v*'
@@ -41,7 +41,7 @@ jobs:
       - name: Bundle web assets & Capacitor bridge
         working-directory: mobile
         env:
-          ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '2.0.0' }}
+          ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '3.5.0' }}
         run: npm run prepare:web
 
       - name: Generate Android project
@@ -72,8 +72,8 @@ jobs:
       - name: Sync Capacitor plugins & configure BLE / deep-link / signing
         working-directory: mobile
         env:
-          ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || '3' }}
-          ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '2.0.0' }}
+          ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || '4' }}
+          ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '3.5.0' }}
         run: |
           npx cap sync android
           npm run configure:android

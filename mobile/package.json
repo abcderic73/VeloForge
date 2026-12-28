@@ -1,8 +1,8 @@
 {
   "name": "veloforge-mobile",
   "private": true,
-  "version": "2.0.0",
-  "androidVersionCode": 3,
+  "version": "3.5.0",
+  "androidVersionCode": 4,
   "description": "VeloForge Native Android & iOS Wrapper (Capacitor + Native BLE)",
   "scripts": {
     "prepare:web": "node scripts/prepare-web.mjs",

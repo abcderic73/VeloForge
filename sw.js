@@ -5,7 +5,7 @@
 // automatically installs updated assets in the background and swaps cleanly.
 // ============================================================================
 
-const CACHE_NAME = 'veloforge-v57';
+const CACHE_NAME = 'veloforge-v58';
 
 const APP_ASSETS = [
   './',
@@ -33,6 +33,7 @@ const APP_ASSETS = [
   './js/charts/canvasCharts.js',
   './js/export/fit.js',
   './js/export/tcx.js',
+  './js/integrations/aiCoach.js',
   './js/integrations/feedback.js',
   './js/integrations/firebaseSync.js',
   './js/integrations/intervals.js',

@@ -1,0 +1,20 @@
+name = "veloforge-ai-coach"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "veloforge-f7720"
+AI_PROVIDER = "gemini"
+GEMINI_MODEL = "gemini-2.5-flash"
+WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+FREE_DAILY_LIMIT = "10"
+SUPPORTER_DAILY_LIMIT = "50"
+ONE_TIME_SUPPORT_DAYS = "30"
+ALLOWED_ORIGINS = "https://veloforge.xyz,https://www.veloforge.xyz,https://localhost,capacitor://localhost,http://localhost:8080,http://127.0.0.1:8080"
+
+# Create the KV namespace once with:
+#   npx wrangler kv namespace create AI_COACH_KV
+# Then replace the placeholder id below before running `npx wrangler deploy`.
+[[kv_namespaces]]
+binding = "AI_COACH_KV"
+id = "REPLACE_WITH_YOUR_AI_COACH_KV_ID"

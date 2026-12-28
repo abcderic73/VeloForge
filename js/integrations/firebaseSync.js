@@ -261,6 +261,19 @@ export class CloudSyncClient {
     return fbUser.providerData.map((p) => p?.providerId).filter(Boolean);
   }
 
+  /**
+   * Retrieve a fresh Firebase Auth ID token (JWT) for authenticating with
+   * VeloForge's edge Cloudflare Workers (e.g., AI Coach).
+   */
+  async getIdToken(forceRefresh = false) {
+    await this._ensureReady();
+    const fbUser = this._auth?.currentUser;
+    if (!fbUser || typeof fbUser.getIdToken !== 'function') {
+      throw new Error('Sign in to your VeloForge account to use AI Coach.');
+    }
+    return fbUser.getIdToken(Boolean(forceRefresh));
+  }
+
   needsRecentReauth() {
     const lastSignIn = this._auth?.currentUser?.metadata?.lastSignInTime;
     if (!lastSignIn) return false;

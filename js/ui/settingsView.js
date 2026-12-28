@@ -2,11 +2,12 @@
 // Athlete Profile, Training Zones & Backup Settings View
 // ============================================================================
 
-import { POWER_ZONES, HR_ZONES, DESKTOP_CONFIG } from '../config.js';
+import { POWER_ZONES, HR_ZONES, DESKTOP_CONFIG, AI_COACH_CONFIG } from '../config.js';
 import { db } from '../storage/db.js';
 import { getGitHubIssuesUrl } from '../integrations/feedback.js';
 import { getReleases, getLatestVersion } from '../changelog.js';
 import { downloadBlob } from '../utils/download.js';
+import { isNativeAndroidApp, formatQuotaResetCountdown } from '../integrations/aiCoach.js';
 
 export class SettingsView {
   constructor(container, app) {
@@ -19,6 +20,11 @@ export class SettingsView {
     const ftp = s.ftp || 250;
     const maxHr = s.maxHr || 190;
     const cloud = this.app.cloud;
+    const isAndroid = isNativeAndroidApp();
+    const aiQuota = this.app.aiCoach?.quota;
+    const aiLimit = aiQuota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
+    const aiUsed = aiQuota?.used ?? 0;
+    const aiIsSupporter = aiQuota?.tier === 'supporter';
     const lastSyncText = cloud.lastSyncedAt
       ? `Last synced ${new Date(cloud.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
       : 'Auto-syncs when online';
@@ -56,6 +62,29 @@ export class SettingsView {
               <span>📊 <strong>${this.app.customWorkouts.length}</strong> Custom Workouts</span>
               <span>🗺️ <strong>${this.app.customRoutes.length}</strong> Uploaded Routes</span>
               <span>📁 <strong>${this.app.rides.length}</strong> Saved Rides</span>
+            </div>
+            <div class="settings-ai-quota-row">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px">
+                  <strong>🤖 AI Coach Tier:</strong>
+                  <span class="badge" style="background:${aiIsSupporter ? 'rgba(245,158,11,0.18);color:#f59e0b' : 'rgba(56,189,248,0.16);color:var(--accent)'};font-size:11px">
+                    ${aiIsSupporter ? (isAndroid ? '★ Supporter (50/day)' : '☕ Supporter (50/day)') : 'Free (10/day)'}
+                  </span>
+                  <span class="mono" style="font-size:12px;color:var(--text-1)">
+                    ${aiQuota ? `${aiUsed} / ${aiLimit} used today` : `${aiLimit} actions/day`}
+                  </span>
+                  ${aiQuota?.resetsAt ? `<span style="font-size:11.5px;color:var(--text-2)">• resets in ${esc(formatQuotaResetCountdown(aiQuota.resetsAt))}</span>` : ''}
+                </div>
+                ${isAndroid ? `
+                  <div style="font-size:11.5px;color:var(--text-2);margin-top:3px">Account tiers sync automatically from your VeloForge account on the web or desktop app.</div>
+                ` : ''}
+              </div>
+              ${!isAndroid ? `
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  ${!aiIsSupporter ? `<a class="btn btn-coffee btn-sm" href="${AI_COACH_CONFIG.supporterUrl}" target="_blank" rel="noopener">☕ Unlock 50/day</a>` : ''}
+                  <button type="button" class="btn btn-ghost btn-sm" id="set-btn-link-bmc">Link BMC Email</button>
+                </div>
+              ` : ''}
             </div>
           ` : `
             <div style="font-size:12px;color:var(--text-2);margin-top:2px">
@@ -429,18 +458,20 @@ export class SettingsView {
           </div>
         </div>
 
-        <!-- Support VeloForge -->
+        ${!isAndroid ? `
+        <!-- Support VeloForge (Web & Desktop only; hidden inside Google Play Android app) -->
         <div class="card">
           <div class="card-header" style="flex-wrap:wrap">
             <div>
               <h3 class="card-title">☕ Support VeloForge</h3>
-              <div class="card-sub">VeloForge is 100% free with no subscriptions or ads. Enjoying your rides? Help cover hosting &amp; fuel new features!</div>
+              <div class="card-sub">VeloForge is 100% free with no subscriptions or ads. Supporting unlocks 50 daily AI Coach actions (30 days per coffee or ongoing with membership).</div>
             </div>
-            <a class="btn btn-coffee btn-sm" href="https://buymeacoffee.com/veloforge" target="_blank" rel="noopener">
+            <a class="btn btn-coffee btn-sm" href="${AI_COACH_CONFIG.supporterUrl}" target="_blank" rel="noopener">
               ☕ Buy Me a Coffee
             </a>
           </div>
         </div>
+        ` : ''}
 
         <!-- Privacy & Legal -->
         <div class="card">
@@ -469,6 +500,9 @@ export class SettingsView {
     });
     this.container.querySelector('#set-btn-cloud-delete')?.addEventListener('click', () => {
       this.app.openDeleteAccountModal();
+    });
+    this.container.querySelector('#set-btn-link-bmc')?.addEventListener('click', () => {
+      this.app.openLinkSupporterModal();
     });
 
     this.container.querySelector('#set-btn-save').addEventListener('click', async () => {

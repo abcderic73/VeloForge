@@ -28,6 +28,7 @@ import { downloadTcx } from './export/tcx.js';
 import { StravaClient } from './integrations/strava.js';
 import { IntervalsClient, formatLocalDateYmd } from './integrations/intervals.js';
 import { CloudSyncClient } from './integrations/firebaseSync.js';
+import { AiCoachClient } from './integrations/aiCoach.js';
 import {
   getLatestVersion,
   fetchReleases,
@@ -148,6 +149,15 @@ class VeloForgeApp {
       onSyncStateChange: () => {
         this._updateAccountChrome();
         if (this.currentView === 'settings') this.views.settings.render();
+      },
+    });
+    this.aiCoach = new AiCoachClient({
+      getIdToken: () => this.cloud.getIdToken(),
+      getUserUid: () => this.cloud.user?.uid || null,
+      onQuotaChange: () => {
+        if (['plan', 'builder', 'history', 'settings'].includes(this.currentView)) {
+          this.views[this.currentView].render();
+        }
       },
     });
 
@@ -1984,6 +1994,188 @@ class VeloForgeApp {
     };
   }
 
+  // ---- Phase 3: AI Coach (Cloudflare Worker + Gemini) ----
+  async generateAiWorkout(prompt) {
+    if (!this.cloud.isSignedIn) {
+      this.openAuthModal('signin');
+      throw new Error('Sign in to your free VeloForge account to use AI Coach.');
+    }
+    const pmc = this.getPmcData(30);
+    const profile = this.getTrainingProfile();
+    return this.aiCoach.generateWorkout({
+      prompt,
+      ftp: this.settings.ftp || 250,
+      progressionLevels: profile.progressionLevels,
+      pmc: pmc.current,
+    });
+  }
+
+  async askAiCoachAdaptWeek(message) {
+    if (!this.cloud.isSignedIn) {
+      this.openAuthModal('signin');
+      throw new Error('Sign in to your free VeloForge account to use AI Coach.');
+    }
+    const plan = this.getActiveTrainingPlan();
+    if (!plan) {
+      throw new Error('Create a training plan first so AI Coach can adapt your upcoming week.');
+    }
+    const pmc = this.getPmcData(30);
+    const profile = this.getTrainingProfile();
+    return this.aiCoach.adaptWeek({
+      message,
+      plan,
+      pmc: pmc.current,
+      progressionLevels: profile.progressionLevels,
+      workouts: this.getAllWorkouts(),
+      ftp: this.settings.ftp || 250,
+    });
+  }
+
+  async applyAiWeekAdaptations(planId, changes = []) {
+    const plan = (this.trainingPlans || []).find((p) => p.id === planId);
+    if (!plan || !Array.isArray(changes) || changes.length === 0) return null;
+
+    const allWorkouts = this.getAllWorkouts();
+    let workingPlan = plan;
+    let applied = 0;
+
+    for (const ch of changes) {
+      if (ch.action === 'swap' && ch.workoutId) {
+        const w = allWorkouts.find((x) => x.id === ch.workoutId);
+        if (!w) continue;
+        const res = adaptSingleSession(workingPlan, ch.sessionId, {
+          mode: 'swap',
+          swapWorkout: w,
+          workouts: allWorkouts,
+          ftp: this.settings.ftp || 250,
+        });
+        if (res.session) {
+          res.session.adaptationReason = ch.reason || 'Adapted by AI Coach.';
+          workingPlan = {
+            ...res.plan,
+            sessions: res.plan.sessions.map((s) => (s.id === ch.sessionId ? res.session : s)),
+          };
+          applied++;
+        }
+      } else if (ch.action === 'skip' || ch.action === 'restore') {
+        const res = adaptSingleSession(workingPlan, ch.sessionId, {
+          mode: ch.action,
+          workouts: allWorkouts,
+          ftp: this.settings.ftp || 250,
+        });
+        if (res.session) {
+          if (ch.reason && ch.action === 'skip') res.session.adaptationReason = ch.reason;
+          workingPlan = {
+            ...res.plan,
+            sessions: res.plan.sessions.map((s) => (s.id === ch.sessionId ? res.session : s)),
+          };
+          applied++;
+        }
+      }
+    }
+
+    if (applied > 0) {
+      await db.savePlan(workingPlan);
+      this.trainingPlans = await db.getPlans();
+      if (this.cloud.isSignedIn) {
+        this.cloud.pushPlan(workingPlan).catch((err) => console.warn('[CloudSync] AI adapted plan push failed:', err));
+      }
+      this.toast(`Applied ${applied} AI Coach adjustment${applied === 1 ? '' : 's'} to your plan!`, 'success');
+    }
+    return workingPlan;
+  }
+
+  async generateRideDebrief(rideId) {
+    if (!this.cloud.isSignedIn) {
+      this.openAuthModal('signin');
+      throw new Error('Sign in to your free VeloForge account to use AI Coach.');
+    }
+    const ride = this.rides.find((r) => r.id === rideId);
+    if (!ride) throw new Error('Ride not found.');
+    if (ride.simulated) throw new Error('Coach Debrief is available for real trainer/outdoor rides.');
+
+    const workout = ride.workoutId
+      ? this.getAllWorkouts().find((w) => w.id === ride.workoutId) || null
+      : null;
+    const pmc = this.getPmcData(30);
+    const { debrief } = await this.aiCoach.debriefRide({
+      ride,
+      workout,
+      ftp: ride.ftpUsed || this.settings.ftp || 250,
+      pmc: pmc.current,
+    });
+
+    const updated = {
+      ...ride,
+      coachDebrief: debrief,
+      updatedAt: Date.now(),
+    };
+    await db.saveRide(updated);
+    this.rides = await db.getRides();
+    if (this.cloud.isSignedIn) {
+      this.cloud.pushRide(updated).catch((err) => console.warn('[CloudSync] Ride debrief push failed:', err));
+    }
+    if (this.currentView === 'history') this.views.history.render();
+    this.toast('AI Coach Debrief saved to this ride!', 'success');
+    return debrief;
+  }
+
+  openLinkSupporterModal() {
+    if (!this.cloud.isSignedIn) {
+      this.openAuthModal('signin');
+      return;
+    }
+    const currentEmail = this.cloud.user?.email || '';
+    this.openModal({
+      title: '☕ Link Buy Me a Coffee Email',
+      bodyHtml: `
+        <form id="bmc-link-form" style="display:flex;flex-direction:column;gap:10px">
+          <p style="margin:0;font-size:12.5px;color:var(--text-1);line-height:1.5">
+            If you supported VeloForge using the same email as your VeloForge account (<strong>${currentEmail.replace(/</g, '&lt;')}</strong>), your Supporter tier (50 AI actions/day) unlocks automatically.
+            Used a different email on Buy Me a Coffee? Enter it below to link it:
+          </p>
+          <div class="field">
+            <label for="bmc-link-email">Buy Me a Coffee Email</label>
+            <input class="input" id="bmc-link-email" type="email" required placeholder="you@example.com" autocomplete="email" />
+          </div>
+          <div id="bmc-link-msg" class="hidden" style="font-size:12px;padding:8px 10px;border-radius:8px"></div>
+        </form>
+      `,
+      footerButtons: [
+        { label: 'Close', className: 'btn btn-ghost', onClick: () => this.closeModal() },
+        {
+          label: 'Link Supporter Tier',
+          className: 'btn btn-primary',
+          onClick: async () => {
+            const email = (document.getElementById('bmc-link-email')?.value || '').trim();
+            const msgEl = document.getElementById('bmc-link-msg');
+            if (!email) return;
+            try {
+              const res = await this.aiCoach.linkSupporterEmail(email);
+              if (res?.linked) {
+                this.closeModal();
+                this.toast('☕ Supporter tier linked! You now have 50 AI Coach actions/day.', 'success');
+                if (this.views[this.currentView]) this.views[this.currentView].render();
+              } else if (msgEl) {
+                msgEl.textContent = res?.reason || 'No active supporter record found for that email.';
+                msgEl.style.background = 'rgba(245,158,11,0.14)';
+                msgEl.style.color = '#fbbf24';
+                msgEl.classList.remove('hidden');
+              }
+            } catch (err) {
+              if (msgEl) {
+                msgEl.textContent = err?.message || 'Could not link supporter email.';
+                msgEl.style.background = 'rgba(239,68,68,0.14)';
+                msgEl.style.color = '#fca5a5';
+                msgEl.classList.remove('hidden');
+              }
+            }
+          },
+        },
+      ],
+    });
+  }
+
   // ---- Intervals.icu Two-Way Sync (7-Day Planned Workouts + .FIT Upload) ----
   getIntervalsPlannedWorkouts() {
     return Array.isArray(this.intervalsPlan?.workouts) ? this.intervalsPlan.workouts : [];
@@ -2528,16 +2720,19 @@ class VeloForgeApp {
   // ---- Cloud Account & Two-Way Sync ----
   _onCloudAuthChange(user) {
     this._updateAccountChrome();
-    if (this.currentView === 'settings') this.views.settings.render();
-    if (this.currentView === 'home') this.views.home.render();
+    if (['settings', 'home', 'plan', 'builder', 'history'].includes(this.currentView)) {
+      this.views[this.currentView].render();
+    }
 
     if (user?.uid) {
+      this.aiCoach.fetchQuota({ silent: true }).catch(() => {});
       if (this._lastSyncedUid !== user.uid) {
         this._lastSyncedUid = user.uid;
         this.syncWithCloud({ silent: true });
       }
     } else {
       this._lastSyncedUid = null;
+      this.aiCoach.clearQuota();
     }
   }
 
