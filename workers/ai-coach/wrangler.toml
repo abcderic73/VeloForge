@@ -17,4 +17,4 @@ ALLOWED_ORIGINS = "https://veloforge.xyz,https://www.veloforge.xyz,https://local
 # Then replace the placeholder id below before running `npx wrangler deploy`.
 [[kv_namespaces]]
 binding = "AI_COACH_KV"
-id = "REPLACE_WITH_YOUR_AI_COACH_KV_ID"
+id = "c0a2fc3773dd4341802dec72a6867670"
