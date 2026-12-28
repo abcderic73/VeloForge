@@ -3,7 +3,7 @@
 Stateless edge proxy for VeloForge's Phase 3 AI Coach (`https://veloforge-ai-coach.ericbuyscoffee.workers.dev`):
 - Verifies **Firebase Auth ID tokens** (`veloforge-f7720`) via native Web Crypto JWKS (zero npm dependencies).
 - Enforces **10 daily actions** for free signed-in VeloForge accounts and **50 daily actions** for ☕ Buy Me a Coffee supporters (30 days per one-time coffee, or ongoing while a monthly membership is active).
-- Calls **Google Gemini (`gemini-2.5-flash`)** in strict JSON mode with server-side physiological guardrails (and can be switched to `workers-ai` anytime via `AI_PROVIDER`).
+- Calls **Google Gemini (`gemini-3.5-flash-lite`)** in strict JSON mode with server-side physiological guardrails (and can be switched to `workers-ai` anytime via `AI_PROVIDER`).
 - Failed/invalid requests never consume a user's daily quota.
 
 ## 1. Create the KV Namespace

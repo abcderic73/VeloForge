@@ -29,7 +29,7 @@ async function callGeminiJson(env, { systemPrompt, userPrompt, maxOutputTokens =
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY secret is not configured on the Cloudflare Worker.');
   }
-  const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const res = await fetchImpl(url, {
