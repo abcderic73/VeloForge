@@ -121,6 +121,14 @@ describe('Velodrome Mode (Velódromo Bicentenario, Aguascalientes)', () => {
     assert.equal(veloRoute.velodrome.elevationM, 1887);
     assert.ok(veloRoute.points.length >= 100, `Expected high-res oval points, got ${veloRoute.points.length}`);
 
+    // Verify GPS track is oriented NNW-SSE (longer North-South than East-West) to match the real hall
+    const lats = veloRoute.points.map((p) => p.lat);
+    const lons = veloRoute.points.map((p) => p.lon);
+    const latSpanM = (Math.max(...lats) - Math.min(...lats)) * 111195;
+    const lonSpanM = (Math.max(...lons) - Math.min(...lons)) * 111195 * Math.cos((21.8977 * Math.PI) / 180);
+    assert.ok(latSpanM > 85 && latSpanM < 98, `Expected ~92m N-S span, got ${latSpanM.toFixed(1)}m`);
+    assert.ok(lonSpanM > 52 && lonSpanM < 70, `Expected ~65m E-W span, got ${lonSpanM.toFixed(1)}m`);
+
     const straight = sampleVelodromeAt(veloRoute.velodrome, 0);
     const turnApex = sampleVelodromeAt(veloRoute.velodrome, 52.5);
     assert.equal(straight.section, 'Home Straight');

@@ -84,8 +84,9 @@ export const VELODROME_DEFINITIONS = [
     category: 'Velodrome',
     description:
       'World-record 250 m indoor Siberian spruce velodrome at 1,887 m altitude (Peter Junek design, 42° banked turns, thin high-altitude air).',
-    centerLat: 21.8975,
-    centerLon: -102.2837,
+    centerLat: 21.897675,
+    centerLon: -102.283712,
+    gpsRotationDeg: 104.4,   // Real building major axis: ~14.4° west of North (NNW–SSE)
     elevationM: 1887,
     lapLengthM: 250,
     straightLengthM: 38,     // Two 38m straights (76m) + two 87m 180° bends (174m) = 250.0m exact
@@ -223,14 +224,19 @@ export function buildVelodromeRoutes(buildProcessedRoute) {
     const numSteps = 125; // 2.0m per segment for a 250m track
     const metersPerLat = (Math.PI / 180) * 6371000; // matches haversine EARTH_RADIUS_M
     const metersPerLon = metersPerLat * Math.cos((def.centerLat * Math.PI) / 180);
+    const rotRad = ((def.gpsRotationDeg || 0) * Math.PI) / 180;
+    const cosR = Math.cos(rotRad);
+    const sinR = Math.sin(rotRad);
 
     const rawPoints = [];
     for (let i = 0; i <= numSteps; i++) {
       const s = (i / numSteps) * def.lapLengthM;
       const sample = sampleVelodromeAt(def, s);
+      const eastM = sample.x * cosR - sample.y * sinR;
+      const northM = sample.x * sinR + sample.y * cosR;
       rawPoints.push({
-        lat: Number((def.centerLat + sample.y / metersPerLat).toFixed(7)),
-        lon: Number((def.centerLon + sample.x / metersPerLon).toFixed(7)),
+        lat: Number((def.centerLat + northM / metersPerLat).toFixed(7)),
+        lon: Number((def.centerLon + eastM / metersPerLon).toFixed(7)),
         ele: def.elevationM,
       });
     }
