@@ -29,6 +29,14 @@ function workerEndpoint(path) {
   return `${STRAVA_CONFIG.workerUrl.replace(/\/+$/, '')}${path}`;
 }
 
+export function buildStravaDescription(ride) {
+  const lines = ['Recorded with VeloForge.xyz'];
+  if (ride?.avgPower) lines.push(`Avg Power: ${Math.round(ride.avgPower)}W`);
+  if (ride?.np) lines.push(`NP: ${Math.round(ride.np)}W`);
+  if (ride?.tss) lines.push(`TSS: ${Math.round(ride.tss)}`);
+  return lines.join('\n');
+}
+
 export class StravaClient {
   constructor() {
     this._auth = this._loadAuth();
@@ -347,12 +355,7 @@ export class StravaClient {
     const exportGps = Boolean(includeGps && rideHasGps);
     const fitBytes = buildFitBytes(ride, { includeGps: exportGps });
 
-    const summaryParts = [];
-    if (ride.avgPower) summaryParts.push(`Avg ${Math.round(ride.avgPower)}W`);
-    if (ride.np) summaryParts.push(`NP ${Math.round(ride.np)}W`);
-    if (ride.tss) summaryParts.push(`TSS ${Math.round(ride.tss)}`);
-    if (ride.elevationGainM > 0) summaryParts.push(`+${Math.round(ride.elevationGainM)}m`);
-    const desc = `Recorded with VeloForge${summaryParts.length ? ` • ${summaryParts.join(' • ')}` : ''}`;
+    const desc = buildStravaDescription(ride);
 
     const form = new FormData();
     const safeId = String(ride.id || Date.now()).replace(/[^a-z0-9-_]/gi, '_');

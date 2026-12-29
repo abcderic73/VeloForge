@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { buildFitBytes } from '../js/export/fit.js';
 import { buildTcxString } from '../js/export/tcx.js';
+import { buildStravaDescription } from '../js/integrations/strava.js';
 
 // Independent FIT CRC-16 reference implementation to verify binary integrity
 function verifyFitCrc(bytes, start, end) {
@@ -152,5 +153,28 @@ describe('TCX Exporter', () => {
     assert.equal(lapMatches.length, 2);
     assert.match(xml, /<TriggerMethod>Time<\/TriggerMethod>/);
     assert.match(xml, /<TriggerMethod>Manual<\/TriggerMethod>/);
+  });
+});
+
+describe('Strava Ride Description', () => {
+  it('places Recorded with VeloForge.xyz at the top followed by Avg Power, NP, and TSS on separate lines', () => {
+    const desc = buildStravaDescription({
+      avgPower: 210.4,
+      np: 224.6,
+      tss: 64.2,
+      elevationGainM: 450,
+    });
+    assert.equal(
+      desc,
+      'Recorded with VeloForge.xyz\nAvg Power: 210W\nNP: 225W\nTSS: 64'
+    );
+  });
+
+  it('omits missing or zero power/TSS metrics while keeping the header line', () => {
+    assert.equal(buildStravaDescription({}), 'Recorded with VeloForge.xyz');
+    assert.equal(
+      buildStravaDescription({ avgPower: 185, np: 0, tss: 42 }),
+      'Recorded with VeloForge.xyz\nAvg Power: 185W\nTSS: 42'
+    );
   });
 });
