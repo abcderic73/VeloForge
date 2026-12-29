@@ -122,6 +122,9 @@ export class BuilderView {
           ${this.aiError ? `
             <div class="ai-error-banner">${esc(this.aiError)}</div>
           ` : ''}
+          <div style="margin-top:8px;font-size:10.5px;color:var(--text-2)">
+            Informational only — review targets before riding. Not medical advice or a substitute for a certified coach. <a href="privacy.html#ai-coach" target="_blank" rel="noopener" style="color:var(--accent)">Privacy &amp; disclaimer</a>
+          </div>
         </div>
 
         <!-- Workout Metadata & Actions -->

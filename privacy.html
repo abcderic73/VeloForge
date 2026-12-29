@@ -156,7 +156,7 @@
     <main class="legal-card">
       <h1>Privacy Policy</h1>
       <div class="legal-meta">
-        <span><strong>Effective Date:</strong> December 24, 2026</span>
+        <span><strong>Effective Date:</strong> December 28, 2026</span>
         <span><strong>Website:</strong> <a href="https://veloforge.xyz">https://veloforge.xyz</a></span>
       </div>
 
@@ -231,7 +231,19 @@
         <li>Feedback reports (excluding your private reply email) may be published to VeloForge&rsquo;s public GitHub Issues tracker (<a href="https://github.com/abcderic73/VeloForge/issues" target="_blank" rel="noopener">github.com/abcderic73/VeloForge/issues</a>) so bugs and feature requests can be tracked transparently. Private reply emails are kept solely in Firestore and used only to follow up on your report.</li>
       </ul>
 
-      <h2>5. How We Use Your Data (and What We Never Do)</h2>
+      <h2 id="ai-coach">5. AI Coach, Usage Quotas &amp; Training Disclaimer</h2>
+      <p>
+        VeloForge includes an optional, opt-in <strong>AI Coach</strong> (AI Workout Generator, Adapt My Week, and Post-Ride Debrief)
+        alongside our 100% offline Adaptive Training Engine.
+      </p>
+      <ul>
+        <li><strong>What Is Sent (Only When You Click an AI Action):</strong> When a signed-in rider explicitly triggers an AI Coach action, VeloForge sends only compact numerical summaries (such as FTP, Fitness/Fatigue/Form, Progression Levels, NP/IF/TSS, RPE, zone percentages, local calendar dates, and the text prompt you type). Raw 1Hz telemetry streams, GPS coordinates, passwords, and Strava/Intervals.icu OAuth tokens are <strong>never</strong> transmitted.</li>
+        <li><strong>Usage Quotas &amp; Zero Prompt Retention:</strong> Our Cloudflare Worker verifies your Firebase sign-in token and stores only a daily action counter (<code>uid</code> + date, auto-expiring after 48 hours) and optional Buy Me a Coffee supporter entitlement status (email + expiry) in Cloudflare KV. Prompts and AI replies are not logged or retained on our Worker. Generated ride debriefs are cached only in your own browser (IndexedDB) and your private Cloud Sync account (if signed in).</li>
+        <li><strong>Third-Party AI Processing:</strong> Opt-in AI Coach requests are processed by the Google Gemini API solely to generate your requested workout, week adjustment, or ride debrief. VeloForge itself never uses your data to train machine learning or AI models.</li>
+        <li><strong>Not Medical Advice or a Replacement for a Real Coach:</strong> AI Coach outputs, adaptive training plans, FTP estimates, and Fitness/Fatigue/Form metrics are automated, <strong>informational tools only</strong>. They are <strong>not</strong> medical advice, diagnosis, or treatment, and are <strong>not a substitute for a qualified physician or certified human cycling coach</strong>. AI responses can occasionally be inaccurate or unsuitable for your specific health, injury history, or fitness level. Always review generated workouts before riding, consult a healthcare professional before starting or intensifying an exercise program, listen to your body, and stop exercising immediately if you feel pain, dizziness, chest discomfort, or unusual fatigue.</li>
+      </ul>
+
+      <h2>6. How We Use Your Data (and What We Never Do)</h2>
       <p>
         We use your data solely to operate VeloForge&rsquo;s features: executing workouts, simulating routes, recording rides,
         syncing across your devices (if signed in), and connecting to third-party training platforms you explicitly authorize.
@@ -244,7 +256,7 @@
         <li>Use your personal training data or third-party API data to train machine learning or AI models.</li>
       </ul>
 
-      <h2>6. Infrastructure &amp; Sub-Processors</h2>
+      <h2>7. Infrastructure &amp; Sub-Processors</h2>
       <p>VeloForge relies on a small set of trusted infrastructure providers strictly to deliver the application:</p>
       <ul>
         <li><strong>GitHub Pages</strong> &mdash; hosts the static web application.</li>
@@ -253,30 +265,30 @@
         <li><strong>Google Gemini API (Opt-In AI Coach)</strong> &mdash; invoked only when a signed-in user explicitly triggers an AI Coach action (AI Workout Generation, Week Adaptation, or Ride Debrief). Only compact numerical summaries (e.g., FTP, CTL/ATL/TSB, NP/IF/TSS, RPE, zone percentages, and your prompt) are sent &mdash; raw 1Hz telemetry streams and GPS coordinates are never transmitted, and prompt transcripts are not stored on our Worker.</li>
       </ul>
 
-      <h2 id="delete-account">7. Data Retention, Export &amp; Account Deletion</h2>
+      <h2 id="delete-account">8. Data Retention, Export &amp; Account Deletion</h2>
       <p>You remain in full control of your data:</p>
       <ul>
         <li><strong>Export:</strong> Download individual rides as <code>.FIT</code> or <code>.TCX</code>, export workouts as <code>.ZWO</code>, or export a complete JSON backup of your VeloForge data at any time from <strong>Settings</strong>.</li>
-        <li><strong>Local Deletion:</strong> Delete individual workouts, routes, or rides directly inside the app, or clear site data in your browser/app settings.</li>
-        <li><strong>Self-Serve Account Deletion (Instant):</strong> Sign in to <a href="./">VeloForge</a> (web, desktop, or Android app), open <strong>Settings → VeloForge Account &amp; Cloud Sync</strong>, and click <strong>Delete Account</strong>. This immediately and permanently deletes your Firebase Authentication login and all cloud-synced athlete settings, custom workouts, uploaded GPX routes, and ride history (with an optional toggle to also wipe local data on that device).</li>
+        <li><strong>Local Deletion:</strong> Delete individual workouts, routes, training plans, or rides directly inside the app, or clear site data in your browser/app settings.</li>
+        <li><strong>Self-Serve Account Deletion (Instant):</strong> Sign in to <a href="./">VeloForge</a> (web, desktop, or Android app), open <strong>Settings → VeloForge Account &amp; Cloud Sync</strong>, and click <strong>Delete Account</strong>. This immediately and permanently deletes your Firebase Authentication login and all cloud-synced athlete settings, training plans, Progression Levels, custom workouts, uploaded GPX routes, and ride history (with an optional toggle to also wipe local data on that device).</li>
         <li><strong>Manual Deletion Request:</strong> If you no longer have access to the app or want to delete a feedback submission containing your reply email, submit a request through the in-app <strong>Send Feedback</strong> form (including your account email) or open an issue via GitHub. Manual requests are processed within 30 days.</li>
       </ul>
 
-      <h2>8. Children&rsquo;s Privacy</h2>
+      <h2>9. Children&rsquo;s Privacy</h2>
       <p>
         VeloForge is not directed to children under 13 (or the minimum age required by local law in your jurisdiction),
         and we do not knowingly collect personal information from children. If you believe a child has provided us with
         personal data, please contact us so we can delete it.
       </p>
 
-      <h2>9. Changes to This Policy</h2>
+      <h2>10. Changes to This Policy</h2>
       <p>
         We may update this Privacy Policy as new features or integrations are added. When we make changes, we will update
         the <strong>Effective Date</strong> at the top of this page. Continued use of VeloForge after changes take effect
         constitutes acceptance of the updated policy.
       </p>
 
-      <h2>10. Contact</h2>
+      <h2>11. Contact</h2>
       <p>
         If you have questions about this Privacy Policy, third-party integrations, or your data rights, you can reach us via:
       </p>

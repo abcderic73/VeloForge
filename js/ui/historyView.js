@@ -447,6 +447,9 @@ export class HistoryView {
         ` : ''}
 
         ${this.debriefError ? `<div class="ai-error-banner" style="margin-top:8px">${esc(this.debriefError)}</div>` : ''}
+        <div style="margin-top:8px;font-size:10.5px;color:var(--text-2)">
+          AI Coach Debrief is informational only — not medical advice or a replacement for a certified coach. <a href="privacy.html#ai-coach" target="_blank" rel="noopener" style="color:var(--accent)">Privacy &amp; disclaimer</a>
+        </div>
       </div>
     `;
   }

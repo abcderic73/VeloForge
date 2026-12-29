@@ -362,6 +362,9 @@ export class PlanView {
             </div>
           ` : ''}
         `}
+        <div style="margin-top:8px;font-size:10.5px;color:var(--text-2);line-height:1.4">
+          Informational coaching only — not medical advice or a replacement for a certified cycling coach. <a href="privacy.html#ai-coach" target="_blank" rel="noopener" style="color:var(--accent)">Privacy &amp; disclaimer</a>
+        </div>
       </div>
     `;
   }
