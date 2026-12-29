@@ -341,6 +341,57 @@ describe('Cloudflare Worker AI Coach Endpoints, Quota & Buy Me a Coffee Webhooks
     assert.equal(json.adaptation.changes[1].action, 'swap');
     assert.equal(json.adaptation.changes[1].sessionId, 'sess-2026-12-31');
   });
+
+  it('grants unlimited AI actions when user email matches UNLIMITED_EMAILS secret', async () => {
+    const kv = createMockKv();
+    const env = {
+      FIREBASE_PROJECT_ID: 'veloforge-f7720',
+      FREE_DAILY_LIMIT: '1',
+      UNLIMITED_EMAILS: 'owner@veloforge.xyz, coowner@example.com',
+      AI_COACH_KV: kv,
+    };
+    const ownerAuth = async () => ({ uid: 'u-owner', email: 'Owner@VeloForge.xyz', emailVerified: true });
+
+    // Even after 25 calls (way past FREE_DAILY_LIMIT=1), owner is never blocked
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    await kv.put(`quota:u-owner:${todayUtc}`, JSON.stringify({ used: 25 }));
+
+    const qRes = await handleRequest(
+      new Request('https://veloforge-ai-coach.ericbuyscoffee.workers.dev/ai/quota', {
+        headers: { Authorization: 'Bearer tok' },
+      }),
+      env,
+      { verifyToken: ownerAuth }
+    );
+    assert.equal(qRes.status, 200);
+    const qJson = await qRes.json();
+    assert.equal(qJson.quota.unlimited, true);
+    assert.equal(qJson.quota.tier, 'unlimited');
+    assert.equal(qJson.quota.remaining, 9999);
+
+    const wRes = await handleRequest(
+      new Request('https://veloforge-ai-coach.ericbuyscoffee.workers.dev/ai/debrief', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rideSummary: { title: 'Owner Test Ride', durationMin: 45, avgPowerW: 210 } }),
+      }),
+      env,
+      {
+        verifyToken: ownerAuth,
+        callLlm: async () => ({
+          headline: 'Great ride',
+          takeaways: ['Steady output'],
+          recoveryTip: 'Hydrate',
+          nextStep: 'Easy spin tomorrow',
+        }),
+      }
+    );
+    assert.equal(wRes.status, 200);
+    const wJson = await wRes.json();
+    assert.equal(wJson.quota.unlimited, true);
+    assert.equal(wJson.quota.used, 26);
+    assert.equal(wJson.quota.remaining, 9999);
+  });
 });
 
 describe('AiCoachClient & Privacy-Safe Ride Summary', () => {

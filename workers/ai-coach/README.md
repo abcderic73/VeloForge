@@ -24,6 +24,9 @@ npx wrangler secret put GEMINI_API_KEY
 
 # Buy Me a Coffee Webhook Secret (https://developers.buymeacoffee.com/dashboard -> Webhooks)
 npx wrangler secret put BMC_WEBHOOK_SECRET
+
+# Optional: Owner / Admin unlimited emails (comma-separated, never committed to git)
+npx wrangler secret put UNLIMITED_EMAILS
 ```
 
 ## 3. Deploy

@@ -385,11 +385,12 @@ export class HistoryView {
     const signedIn = this.app.cloud?.isSignedIn;
     const quota = this.app.aiCoach?.quota;
     const isAndroid = isNativeAndroidApp();
+    const isUnlimited = Boolean(quota?.unlimited);
     const limit = quota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
     const remaining = quota?.remaining ?? limit;
-    const exhausted = Boolean(signedIn && quota && remaining <= 0);
+    const exhausted = Boolean(signedIn && quota && !isUnlimited && remaining <= 0);
     const busy = this.debriefBusyRideId === ride.id;
-    const pillCls = exhausted ? 'exhausted' : remaining <= 2 ? 'low' : '';
+    const pillCls = exhausted ? 'exhausted' : (!isUnlimited && remaining <= 2) ? 'low' : '';
 
     return `
       <div class="card ai-coach-card">
@@ -400,7 +401,7 @@ export class HistoryView {
               ${debrief
                 ? `<span class="badge" style="background:rgba(34,197,94,0.16);color:#22c55e;font-size:10.5px">Cached (0 actions)</span>`
                 : signedIn
-                  ? `<span class="ai-quota-pill ${pillCls}">${quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}</span>`
+                  ? `<span class="ai-quota-pill ${pillCls}">${isUnlimited ? '∞ Unlimited' : quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}</span>`
                   : `<span class="ai-quota-pill">10 free/day when signed in</span>`}
             </h3>
             <div class="card-sub">

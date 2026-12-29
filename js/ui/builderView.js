@@ -56,10 +56,11 @@ export class BuilderView {
     const signedIn = this.app.cloud?.isSignedIn;
     const quota = this.app.aiCoach?.quota;
     const isAndroid = isNativeAndroidApp();
+    const isUnlimited = Boolean(quota?.unlimited);
     const limit = quota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
     const remaining = quota?.remaining ?? limit;
-    const exhausted = Boolean(signedIn && quota && remaining <= 0);
-    const quotaPillCls = exhausted ? 'exhausted' : remaining <= 2 ? 'low' : '';
+    const exhausted = Boolean(signedIn && quota && !isUnlimited && remaining <= 0);
+    const quotaPillCls = exhausted ? 'exhausted' : (!isUnlimited && remaining <= 2) ? 'low' : '';
 
     this.container.innerHTML = `
       <div class="builder-layout">
@@ -71,7 +72,7 @@ export class BuilderView {
                 <span>✨ Generate Workout with AI</span>
                 ${signedIn ? `
                   <span class="ai-quota-pill ${quotaPillCls}">
-                    ${quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}
+                    ${isUnlimited ? '∞ Unlimited' : quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}
                   </span>
                 ` : `
                   <span class="ai-quota-pill">10 free/day when signed in</span>

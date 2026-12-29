@@ -154,7 +154,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
 
   // Check daily quota BEFORE calling LLM
   const currentQuota = await getUserQuota(env.AI_COACH_KV, env, user);
-  if (currentQuota.remaining <= 0) {
+  if (!currentQuota.unlimited && currentQuota.remaining <= 0) {
     return jsonResponse(
       {
         error: `Daily AI Coach limit reached (${currentQuota.limit}/${currentQuota.limit}). Resets at UTC midnight.`,

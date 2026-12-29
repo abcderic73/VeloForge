@@ -22,6 +22,7 @@ export class SettingsView {
     const cloud = this.app.cloud;
     const isAndroid = isNativeAndroidApp();
     const aiQuota = this.app.aiCoach?.quota;
+    const aiIsUnlimited = Boolean(aiQuota?.unlimited);
     const aiLimit = aiQuota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
     const aiUsed = aiQuota?.used ?? 0;
     const aiIsSupporter = aiQuota?.tier === 'supporter';
@@ -67,19 +68,19 @@ export class SettingsView {
               <div>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px">
                   <strong>🤖 AI Coach Tier:</strong>
-                  <span class="badge" style="background:${aiIsSupporter ? 'rgba(245,158,11,0.18);color:#f59e0b' : 'rgba(56,189,248,0.16);color:var(--accent)'};font-size:11px">
-                    ${aiIsSupporter ? (isAndroid ? '★ Supporter (50/day)' : '☕ Supporter (50/day)') : 'Free (10/day)'}
+                  <span class="badge" style="background:${aiIsUnlimited ? 'rgba(34,197,94,0.18);color:#22c55e' : aiIsSupporter ? 'rgba(245,158,11,0.18);color:#f59e0b' : 'rgba(56,189,248,0.16);color:var(--accent)'};font-size:11px">
+                    ${aiIsUnlimited ? '★ Owner (∞ Unlimited)' : aiIsSupporter ? (isAndroid ? '★ Supporter (50/day)' : '☕ Supporter (50/day)') : 'Free (10/day)'}
                   </span>
                   <span class="mono" style="font-size:12px;color:var(--text-1)">
-                    ${aiQuota ? `${aiUsed} / ${aiLimit} used today` : `${aiLimit} actions/day`}
+                    ${aiIsUnlimited ? `${aiUsed} used today` : aiQuota ? `${aiUsed} / ${aiLimit} used today` : `${aiLimit} actions/day`}
                   </span>
-                  ${aiQuota?.resetsAt ? `<span style="font-size:11.5px;color:var(--text-2)">• resets in ${esc(formatQuotaResetCountdown(aiQuota.resetsAt))}</span>` : ''}
+                  ${!aiIsUnlimited && aiQuota?.resetsAt ? `<span style="font-size:11.5px;color:var(--text-2)">• resets in ${esc(formatQuotaResetCountdown(aiQuota.resetsAt))}</span>` : ''}
                 </div>
                 ${isAndroid ? `
                   <div style="font-size:11.5px;color:var(--text-2);margin-top:3px">Account tiers sync automatically from your VeloForge account on the web or desktop app.</div>
                 ` : ''}
               </div>
-              ${!isAndroid ? `
+              ${!isAndroid && !aiIsUnlimited ? `
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   ${!aiIsSupporter ? `<a class="btn btn-coffee btn-sm" href="${AI_COACH_CONFIG.supporterUrl}" target="_blank" rel="noopener">☕ Unlock 50/day</a>` : ''}
                   <button type="button" class="btn btn-ghost btn-sm" id="set-btn-link-bmc">Link BMC Email</button>

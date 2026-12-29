@@ -243,13 +243,14 @@ export class PlanView {
     const signedIn = this.app.cloud?.isSignedIn;
     const quota = this.app.aiCoach?.quota;
     const isAndroid = isNativeAndroidApp();
+    const isUnlimited = Boolean(quota?.unlimited);
     const limit = quota?.limit ?? AI_COACH_CONFIG.freeDailyLimit;
     const used = quota?.used ?? 0;
     const remaining = quota?.remaining ?? limit;
     const isSupporter = quota?.tier === 'supporter';
-    const exhausted = Boolean(signedIn && quota && remaining <= 0);
-    const pctUsed = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
-    const pillCls = exhausted ? 'exhausted' : remaining <= 2 ? 'low' : '';
+    const exhausted = Boolean(signedIn && quota && !isUnlimited && remaining <= 0);
+    const pctUsed = isUnlimited ? 0 : Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+    const pillCls = exhausted ? 'exhausted' : (!isUnlimited && remaining <= 2) ? 'low' : '';
 
     const allWorkouts = this.app.getAllWorkouts();
     const byId = new Map(allWorkouts.map((w) => [w.id, w]));
@@ -259,16 +260,20 @@ export class PlanView {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <strong style="font-size:12.5px;color:var(--text-0)">🤖 AI Coach — Adapt My Week</strong>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            ${isSupporter ? `<span class="badge" style="background:rgba(245,158,11,0.18);color:#f59e0b;font-size:10.5px">${isAndroid ? '★ Supporter' : '☕ Supporter'}</span>` : ''}
+            ${isUnlimited
+              ? `<span class="badge" style="background:rgba(34,197,94,0.18);color:#22c55e;font-size:10.5px">★ Owner</span>`
+              : isSupporter
+                ? `<span class="badge" style="background:rgba(245,158,11,0.18);color:#f59e0b;font-size:10.5px">${isAndroid ? '★ Supporter' : '☕ Supporter'}</span>`
+                : ''}
             ${signedIn ? `
               <span class="ai-quota-pill ${pillCls}">
-                ${quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}
+                ${isUnlimited ? '∞ Unlimited' : quota ? `${remaining} / ${limit} left today` : `${limit} free/day`}
               </span>
             ` : `<span class="ai-quota-pill">10 free/day</span>`}
           </div>
         </div>
 
-        ${signedIn && quota ? `
+        ${signedIn && quota && !isUnlimited ? `
           <div style="margin-top:7px">
             <div class="ai-quota-bar-track">
               <div class="ai-quota-bar-fill ${pillCls}" style="width:${pctUsed}%"></div>

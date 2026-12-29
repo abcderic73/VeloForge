@@ -83,6 +83,22 @@ export async function getSupporterStatus(kv, { uid, email = '', nowMs = Date.now
   return { isSupporter: false, tier: 'free', supporterUntil: null, source: null, linkedEmail: null };
 }
 
+export function isUnlimitedAccount(env = {}, { uid = '', email = '' } = {}) {
+  const normEmail = normalizeEmail(email);
+  const rawEmails = String(env?.UNLIMITED_EMAILS || '');
+  if (normEmail && rawEmails) {
+    const emailSet = new Set(rawEmails.split(',').map((s) => normalizeEmail(s)).filter(Boolean));
+    if (emailSet.has(normEmail)) return true;
+  }
+  const normUid = String(uid || '').trim();
+  const rawUids = String(env?.UNLIMITED_UIDS || '');
+  if (normUid && rawUids) {
+    const uidSet = new Set(rawUids.split(',').map((s) => s.trim()).filter(Boolean));
+    if (uidSet.has(normUid)) return true;
+  }
+  return false;
+}
+
 /**
  * Read a user's current daily quota without incrementing it.
  */
@@ -92,19 +108,36 @@ export async function getUserQuota(kv, env = {}, { uid, email = '', nowMs = Date
   const date = utcDateYmd(nowMs);
   const resetsAt = nextUtcMidnightIso(nowMs);
 
+  const unlimited = isUnlimitedAccount(env, { uid, email });
   const [supporter, rawUsage] = await Promise.all([
-    getSupporterStatus(kv, { uid, email, nowMs }),
+    unlimited
+      ? Promise.resolve({ isSupporter: true, tier: 'unlimited', supporterUntil: null })
+      : getSupporterStatus(kv, { uid, email, nowMs }),
     kv && uid ? kv.get(quotaKey(uid, date), 'json') : Promise.resolve(null),
   ]);
 
-  const limit = supporter.isSupporter ? supporterLimit : freeLimit;
   const used = Math.max(0, Number(rawUsage?.used || 0));
+  if (unlimited) {
+    return {
+      used,
+      limit: 9999,
+      remaining: 9999,
+      unlimited: true,
+      tier: 'unlimited',
+      supporterUntil: null,
+      resetsAt,
+      date,
+    };
+  }
+
+  const limit = supporter.isSupporter ? supporterLimit : freeLimit;
   const remaining = Math.max(0, limit - used);
 
   return {
     used,
     limit,
     remaining,
+    unlimited: false,
     tier: supporter.tier,
     supporterUntil: supporter.supporterUntil,
     resetsAt,
@@ -128,6 +161,6 @@ export async function consumeUserQuota(kv, env = {}, { uid, email = '', nowMs = 
   return {
     ...current,
     used: nextUsed,
-    remaining: Math.max(0, current.limit - nextUsed),
+    remaining: current.unlimited ? 9999 : Math.max(0, current.limit - nextUsed),
   };
 }
