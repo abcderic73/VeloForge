@@ -87,6 +87,8 @@ export async function handleRequest(request, env = {}, deps = {}) {
         service: 'veloforge-ai-coach',
         provider: env?.AI_PROVIDER || 'gemini',
         model: env?.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+        fallbackModels: String(env?.GEMINI_FALLBACK_MODELS ?? 'gemini-3.8-flash,gemini-3.6-flash,gemini-3.1-flash-lite')
+          .split(',').map((s) => s.trim()).filter(Boolean),
         kvConfigured: Boolean(env?.AI_COACH_KV),
       },
       { request, env }

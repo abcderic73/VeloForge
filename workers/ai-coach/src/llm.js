@@ -32,7 +32,7 @@ function sleep(ms) {
 
 function getGeminiModelList(env) {
   const primary = String(env?.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
-  const rawFallbacks = String(env?.GEMINI_FALLBACK_MODELS ?? 'gemini-3.6-flash,gemini-3.5-flash');
+  const rawFallbacks = String(env?.GEMINI_FALLBACK_MODELS ?? 'gemini-3.8-flash,gemini-3.6-flash,gemini-3.1-flash-lite');
   const fallbacks = rawFallbacks.split(',').map((s) => s.trim()).filter(Boolean);
   return Array.from(new Set([primary, ...fallbacks].filter(Boolean)));
 }
@@ -103,11 +103,13 @@ async function callGeminiJson(env, {
 
   const models = getGeminiModelList(env);
   let lastErr = null;
-  let sawHighDemand = false;
+  let saw503 = false;
+  let saw429 = false;
+  const attempts = [];
 
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
-    // Retry primary model once on transient 503/429 before failing over to fallback models
+    // Retry primary model once on transient 503/500 before failing over to distinct fallback models
     const maxAttempts = i === 0 ? 2 : 1;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -121,11 +123,15 @@ async function callGeminiJson(env, {
         });
       } catch (err) {
         lastErr = err;
-        if (err?.status === 503 || err?.status === 429) {
-          sawHighDemand = true;
-        }
+        attempts.push(`${model}:${err?.status || 'err'}`);
+        if (err?.status === 503) saw503 = true;
+        if (err?.status === 429) saw429 = true;
         if (!err?.retryable) {
           throw err;
+        }
+        // On 404 or 429, fail over to the next model immediately instead of retrying the same model
+        if (err?.status === 404 || err?.status === 429) {
+          break;
         }
         if (attempt + 1 < maxAttempts && retryDelayMs > 0) {
           await sleep(retryDelayMs);
@@ -134,10 +140,14 @@ async function callGeminiJson(env, {
     }
   }
 
-  if (sawHighDemand) {
-    throw new Error('AI Coach is experiencing temporary high demand right now. Please try again in a few seconds (no daily action was used).');
+  const trace = attempts.length ? ` [${attempts.join(', ')}]` : '';
+  if (saw429 && !saw503) {
+    throw new Error(`AI Coach hit the Gemini API rate limit right now. Please wait ~30 seconds and try again (no daily action was used).${trace}`);
   }
-  throw lastErr || new Error('AI Coach is temporarily unavailable. Please try again shortly.');
+  if (saw503 || saw429) {
+    throw new Error(`AI Coach is experiencing temporary high demand right now. Please try again in a few seconds (no daily action was used).${trace}`);
+  }
+  throw new Error(`${lastErr?.message || 'AI Coach is temporarily unavailable.'}${trace}`);
 }
 
 async function callWorkersAiJson(env, { systemPrompt, userPrompt, maxOutputTokens = 1400 }) {

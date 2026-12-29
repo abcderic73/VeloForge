@@ -184,13 +184,20 @@ export function buildAdaptWeekPrompts({ message, planSummary, weekSessions, pmc,
     'If no schedule edits are needed, return an empty changes array and helpful advice in coachNote.',
   ].join('\n');
 
+  const compactCatalog = Array.isArray(catalog)
+    ? catalog.slice(0, 115).map((w) =>
+        `${w.id} | ${w.name} | ${w.category} | L${Number(w.level || 0).toFixed(1)} | ${w.durationMin || 0}m | ${w.tss || 0}TSS`
+      )
+    : [];
+
   const userPrompt = JSON.stringify({
     athleteMessage: String(message || '').slice(0, 600),
     plan: planSummary || {},
     pmc: pmc || {},
     progressionLevels: progressionLevels || {},
     upcomingSessions: Array.isArray(weekSessions) ? weekSessions.slice(0, 14) : [],
-    catalog: Array.isArray(catalog) ? catalog.slice(0, 120) : [],
+    catalogFormat: 'workoutId | name | category | level | durationMin | tss',
+    catalog: compactCatalog,
   });
 
   return { systemPrompt, userPrompt };
