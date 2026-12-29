@@ -10,7 +10,13 @@ import { AI_COACH_CONFIG, POWER_ZONES } from '../config.js';
 import { getPowerZone, computePeakPowers } from '../utils/metrics.js';
 import { getWorkoutSummaryFast } from '../training/progression.js';
 import { validateWorkoutBlocks } from '../training/planEngine.js';
-import { formatLocalYmd, addDaysYmd } from '../training/pmc.js';
+import { formatLocalYmd, addDaysYmd, parseLocalYmd } from '../training/pmc.js';
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function weekdayName(ymd) {
+  return WEEKDAY_NAMES[parseLocalYmd(ymd).getDay()] || '';
+}
 
 const QUOTA_CACHE_KEY = 'veloforge_ai_quota_v1';
 
@@ -265,15 +271,20 @@ export class AiCoachClient {
 
   /**
    * Ask AI Coach to propose adjustments to the next 10 days of the active training plan.
+   * Always anchors "today" and "tomorrow" strictly to the rider's local calendar date (never UTC).
    */
   async adaptWeek({ message, plan, pmc = null, progressionLevels = {}, workouts = [], ftp = 250, todayYmd = null } = {}) {
-    const today = todayYmd || formatLocalYmd(new Date());
+    const now = new Date();
+    const today = todayYmd || formatLocalYmd(now);
+    const tomorrow = addDaysYmd(today, 1);
     const horizonEnd = addDaysYmd(today, 10);
+
     const weekSessions = (plan?.sessions || [])
       .filter((s) => s.date >= today && s.date <= horizonEnd)
       .map((s) => ({
         id: s.id,
         date: s.date,
+        dayOfWeek: weekdayName(s.date),
         phase: s.phase,
         isRecoveryWeek: Boolean(s.isRecoveryWeek),
         focus: s.focus,
@@ -285,11 +296,32 @@ export class AiCoachClient {
         status: s.status,
       }));
 
+    const sessionByDate = new Map(weekSessions.map((s) => [s.date, s]));
+    const calendar = [];
+    for (let i = 0; i <= 10; i++) {
+      const d = addDaysYmd(today, i);
+      const sess = sessionByDate.get(d) || null;
+      calendar.push({
+        date: d,
+        dayOfWeek: weekdayName(d),
+        relative: i === 0 ? 'today' : i === 1 ? 'tomorrow' : `+${i}d`,
+        sessionId: sess?.id || null,
+        status: sess ? sess.status : 'rest',
+      });
+    }
+
     const catalog = buildCompactWorkoutCatalog(workouts, ftp);
     const data = await this._request('/ai/adapt-week', {
       method: 'POST',
       body: {
         message,
+        localDateContext: {
+          today,
+          todayWeekday: weekdayName(today),
+          tomorrow,
+          tomorrowWeekday: weekdayName(tomorrow),
+          calendar,
+        },
         planSummary: {
           name: plan?.name || '',
           discipline: plan?.goal?.discipline || 'general',

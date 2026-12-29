@@ -338,12 +338,15 @@ export class PlanView {
                   ${this.aiProposal.changes.map((ch) => {
                     const sess = activePlan.sessions.find((s) => s.id === ch.sessionId);
                     const newW = ch.workoutId ? byId.get(ch.workoutId) : null;
-                    const label = ch.action === 'swap' && newW
-                      ? `${sess?.workoutName || ch.sessionId} → <strong>${esc(newW.name)}</strong>`
-                      : `${sess?.workoutName || ch.sessionId} → <strong>${esc(ch.action)}</strong>`;
+                    const dateLabel = sess?.date || ch.date || '';
+                    const label = ch.action === 'add' && newW
+                      ? `Rest day → <strong>+ Add ${esc(newW.name)}</strong>`
+                      : ch.action === 'swap' && newW
+                        ? `${esc(sess?.workoutName || ch.sessionId)} → <strong>${esc(newW.name)}</strong>`
+                        : `${esc(sess?.workoutName || ch.sessionId)} → <strong>${esc(ch.action)}</strong>`;
                     return `
                       <div style="font-size:11.5px;padding:6px 8px;border-radius:6px;background:var(--bg-1);border:1px solid var(--border)">
-                        <div><span class="mono" style="color:var(--text-2)">${esc(sess?.date || '')}</span> • ${label}</div>
+                        <div><span class="mono" style="color:var(--text-2)">${esc(dateLabel)}</span> • ${label}</div>
                         ${ch.reason ? `<div style="color:var(--text-2);margin-top:2px">${esc(ch.reason)}</div>` : ''}
                       </div>
                     `;

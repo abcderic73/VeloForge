@@ -63,6 +63,7 @@ import {
   normalizeProgressionLevels,
   seedProgressionLevelsFromRides,
   updateProgressionLevels,
+  getWorkoutSummaryFast,
 } from './training/progression.js';
 import {
   generateTrainingPlan,
@@ -2040,7 +2041,59 @@ class VeloForgeApp {
     let applied = 0;
 
     for (const ch of changes) {
-      if (ch.action === 'swap' && ch.workoutId) {
+      if (ch.action === 'add' && ch.date && ch.workoutId) {
+        const w = allWorkouts.find((x) => x.id === ch.workoutId);
+        if (!w) continue;
+        const existingOnDate = (workingPlan.sessions || []).find((s) => s.date === ch.date);
+        if (existingOnDate) {
+          const res = adaptSingleSession(workingPlan, existingOnDate.id, {
+            mode: 'swap',
+            swapWorkout: w,
+            workouts: allWorkouts,
+            ftp: this.settings.ftp || 250,
+          });
+          if (res.session) {
+            res.session.adaptationReason = ch.reason || 'Added by AI Coach.';
+            workingPlan = {
+              ...res.plan,
+              sessions: res.plan.sessions.map((s) => (s.id === existingOnDate.id ? res.session : s)),
+            };
+            applied++;
+          }
+        } else {
+          const stats = getWorkoutSummaryFast(w, this.settings.ftp || 250);
+          // Match week & phase of nearest session in plan
+          const sorted = [...(workingPlan.sessions || [])].sort((a, b) => a.date.localeCompare(b.date));
+          const refSess = sorted.find((s) => s.date >= ch.date) || sorted[sorted.length - 1] || null;
+          const newSession = {
+            id: `sess-${ch.date}`,
+            date: ch.date,
+            week: refSess?.week || 1,
+            phase: refSess?.phase || 'Base',
+            isRecoveryWeek: Boolean(refSess?.isRecoveryWeek),
+            focus: w.category || 'Custom',
+            targetLevel: Number(w.level || 0),
+            workoutId: w.id,
+            workoutName: w.name,
+            targetDurationSec: stats.duration || 2400,
+            targetTss: stats.tss || 0,
+            targetIf: Number((stats.ifactor || 0).toFixed(2)),
+            status: 'adapted',
+            completedRideId: null,
+            rationale: ch.reason || 'Added by AI Coach.',
+            adaptationReason: ch.reason || 'Added by AI Coach.',
+          };
+          const mergedSessions = [...(workingPlan.sessions || []), newSession].sort((a, b) =>
+            a.date.localeCompare(b.date)
+          );
+          workingPlan = {
+            ...workingPlan,
+            sessions: mergedSessions,
+            updatedAt: Date.now(),
+          };
+          applied++;
+        }
+      } else if (ch.action === 'swap' && ch.workoutId) {
         const w = allWorkouts.find((x) => x.id === ch.workoutId);
         if (!w) continue;
         const res = adaptSingleSession(workingPlan, ch.sessionId, {

@@ -192,11 +192,21 @@ export async function handleRequest(request, env = {}, deps = {}) {
       }
       const weekSessions = Array.isArray(body?.weekSessions) ? body.weekSessions : [];
       const catalog = Array.isArray(body?.catalog) ? body.catalog : [];
+      const localDateContext = body?.localDateContext || null;
       const validSessionIds = new Set(weekSessions.map((s) => String(s?.id || '')).filter(Boolean));
       const validWorkoutIds = new Set(catalog.map((w) => String(w?.id || '')).filter(Boolean));
+      const sessionIdByDate = new Map(
+        weekSessions.filter((s) => s?.date && s?.id).map((s) => [String(s.date), String(s.id)])
+      );
+      const validAddDates = new Set(
+        (Array.isArray(localDateContext?.calendar) ? localDateContext.calendar : [])
+          .map((c) => String(c?.date || ''))
+          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      );
 
       const prompts = buildAdaptWeekPrompts({
         message,
+        localDateContext,
         planSummary: body?.planSummary,
         weekSessions,
         pmc: body?.pmc,
@@ -204,7 +214,12 @@ export async function handleRequest(request, env = {}, deps = {}) {
         catalog,
       });
       const raw = await runLlm({ ...prompts, maxOutputTokens: 1200 });
-      const adaptation = validateAdaptWeekOutput(raw, { validSessionIds, validWorkoutIds });
+      const adaptation = validateAdaptWeekOutput(raw, {
+        validSessionIds,
+        validWorkoutIds,
+        validAddDates,
+        sessionIdByDate,
+      });
       const quota = await consumeUserQuota(env.AI_COACH_KV, env, user);
       return jsonResponse({ adaptation, quota }, { request, env });
     }

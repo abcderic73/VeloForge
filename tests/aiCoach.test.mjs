@@ -285,6 +285,62 @@ describe('Cloudflare Worker AI Coach Endpoints, Quota & Buy Me a Coffee Webhooks
     assert.equal(json.adaptation.changes.length, 1);
     assert.equal(json.adaptation.changes[0].workoutId, 'builtin-rec-30');
   });
+
+  it('supports adding a workout on a local rest day and converts duplicate-date add into swap', async () => {
+    const kv = createMockKv();
+    const env = { FIREBASE_PROJECT_ID: 'veloforge-f7720', AI_COACH_KV: kv };
+    const fakeAuth = async () => ({ uid: 'u-3', email: 'u3@example.com' });
+
+    const res = await handleRequest(
+      new Request('https://veloforge-ai-coach.ericbuyscoffee.workers.dev/ai/adapt-week', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: 'Schedule a ramp test for tomorrow and ease up Thursday',
+          localDateContext: {
+            today: '2026-12-28',
+            todayWeekday: 'Monday',
+            tomorrow: '2026-12-29',
+            tomorrowWeekday: 'Tuesday',
+            calendar: [
+              { date: '2026-12-28', dayOfWeek: 'Monday', relative: 'today', sessionId: null, status: 'rest' },
+              { date: '2026-12-29', dayOfWeek: 'Tuesday', relative: 'tomorrow', sessionId: null, status: 'rest' },
+              { date: '2026-12-31', dayOfWeek: 'Thursday', relative: '+3d', sessionId: 'sess-2026-12-31', status: 'planned' },
+            ],
+          },
+          weekSessions: [{ id: 'sess-2026-12-31', date: '2026-12-31', focus: 'Threshold', workoutId: 'builtin-th-1' }],
+          catalog: [
+            { id: 'builtin-test-ramp', name: 'Ramp FTP Test', category: 'Test', level: 0 },
+            { id: 'builtin-rec-30', name: 'Easy Flush 30', category: 'Recovery', level: 1.5 },
+          ],
+        }),
+      }),
+      env,
+      {
+        verifyToken: fakeAuth,
+        callLlm: async () => ({
+          summary: 'Added Ramp Test Tuesday & recovery Thursday',
+          coachNote: 'Ramp test scheduled for your local tomorrow (Tuesday).',
+          changes: [
+            { action: 'add', date: '2026-12-29', workoutId: 'builtin-test-ramp', reason: 'Requested Ramp Test' },
+            // Adding on a date that already has a session -> automatically converts to swap!
+            { action: 'add', date: '2026-12-31', workoutId: 'builtin-rec-30', reason: 'Recover after test' },
+            // Out-of-window date must be rejected
+            { action: 'add', date: '2027-02-01', workoutId: 'builtin-test-ramp', reason: 'Invalid date' },
+          ],
+        }),
+      }
+    );
+
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.adaptation.changes.length, 2);
+    assert.equal(json.adaptation.changes[0].action, 'add');
+    assert.equal(json.adaptation.changes[0].date, '2026-12-29');
+    assert.equal(json.adaptation.changes[0].workoutId, 'builtin-test-ramp');
+    assert.equal(json.adaptation.changes[1].action, 'swap');
+    assert.equal(json.adaptation.changes[1].sessionId, 'sess-2026-12-31');
+  });
 });
 
 describe('AiCoachClient & Privacy-Safe Ride Summary', () => {

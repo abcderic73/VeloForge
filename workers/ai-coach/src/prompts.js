@@ -167,18 +167,34 @@ export function validateWorkoutAiOutput(raw) {
   };
 }
 
-export function buildAdaptWeekPrompts({ message, planSummary, weekSessions, pmc, progressionLevels, catalog } = {}) {
+export function buildAdaptWeekPrompts({
+  message,
+  localDateContext = null,
+  planSummary,
+  weekSessions,
+  pmc,
+  progressionLevels,
+  catalog,
+} = {}) {
   const systemPrompt = [
     'You are VeloForge AI Coach, an expert cycling coach helping an athlete adapt their upcoming training week.',
-    'Review the athlete message, their Fitness (CTL), Fatigue (ATL), Form (TSB), Progression Levels, upcoming sessions, and the provided workout catalog.',
-    'ONLY propose changes referencing exact sessionId values from upcomingSessions and exact workoutId values from catalog.',
-    'Protect recovery: never stack >2 consecutive hard (Threshold/VO2 Max/Anaerobic/Sprint) days, and prefer Recovery/Endurance if the athlete is sick, exhausted, or TSB < -22.',
+    'Review the athlete message, localDateContext, their Fitness (CTL), Fatigue (ATL), Form (TSB), Progression Levels, upcomingSessions, and the provided workout catalog.',
+    'CRITICAL DATE RULE: Always interpret "today", "tomorrow", and weekday names strictly using localDateContext.today, localDateContext.tomorrow, and localDateContext.calendar (the athlete’s local timezone — NEVER UTC).',
+    'Supported change actions:',
+    '  - "swap": replace the workout on an existing sessionId from upcomingSessions using an exact workoutId from catalog.',
+    '  - "add": add a new workout on a rest day using an exact date (YYYY-MM-DD) from localDateContext.calendar and an exact workoutId from catalog.',
+    '  - "skip": mark an existing sessionId from upcomingSessions as skipped.',
+    '  - "restore": restore a skipped sessionId from upcomingSessions.',
+    'If the athlete asks to schedule a workout (e.g. a Ramp Test) on a specific day like tomorrow and that date is currently a rest day in localDateContext.calendar, use action "add" with that exact date — do NOT move it to a different day.',
+    'Protect recovery: never stack >2 consecutive hard (Threshold/VO2 Max/Anaerobic/Sprint/Test) days, and adjust surrounding sessions if adding a hard test or workout.',
     'Output ONLY valid JSON with this exact schema:',
     '{',
     '  "summary": "1-sentence summary of the adjustment plan",',
     '  "coachNote": "2-3 concise sentences explaining the physiological reasoning and encouragement (informational coaching, not medical advice)",',
     '  "changes": [',
-    '    { "sessionId": "sess-YYYY-MM-DD", "action": "swap|skip|restore", "workoutId": "builtin-...", "reason": "Short reason shown on session card" }',
+    '    { "action": "add", "date": "YYYY-MM-DD", "workoutId": "builtin-test-ramp", "reason": "Short reason shown on session card" },',
+    '    { "action": "swap", "sessionId": "sess-YYYY-MM-DD", "workoutId": "builtin-...", "reason": "Short reason shown on session card" },',
+    '    { "action": "skip", "sessionId": "sess-YYYY-MM-DD", "reason": "Short reason" }',
     '  ]',
     '}',
     'If no schedule edits are needed, return an empty changes array and helpful advice in coachNote.',
@@ -192,6 +208,7 @@ export function buildAdaptWeekPrompts({ message, planSummary, weekSessions, pmc,
 
   const userPrompt = JSON.stringify({
     athleteMessage: String(message || '').slice(0, 600),
+    localDateContext: localDateContext || null,
     plan: planSummary || {},
     pmc: pmc || {},
     progressionLevels: progressionLevels || {},
@@ -203,28 +220,67 @@ export function buildAdaptWeekPrompts({ message, planSummary, weekSessions, pmc,
   return { systemPrompt, userPrompt };
 }
 
-export function validateAdaptWeekOutput(raw, { validSessionIds = new Set(), validWorkoutIds = new Set() } = {}) {
+export function validateAdaptWeekOutput(raw, {
+  validSessionIds = new Set(),
+  validWorkoutIds = new Set(),
+  validAddDates = new Set(),
+  sessionIdByDate = new Map(),
+} = {}) {
   if (!raw || typeof raw !== 'object') {
     throw new Error('AI returned an invalid week adaptation payload.');
   }
   const changes = [];
   for (const ch of Array.isArray(raw.changes) ? raw.changes.slice(0, 10) : []) {
-    const sessionId = String(ch?.sessionId || '');
     const action = String(ch?.action || '').toLowerCase();
-    if (!validSessionIds.has(sessionId)) continue;
+    const rawDate = String(ch?.date || '').trim();
+    const sessionId = String(ch?.sessionId || '');
+
+    if (action === 'add') {
+      const workoutId = String(ch?.workoutId || '');
+      if (!validWorkoutIds.has(workoutId)) continue;
+      // If a session already exists on that date, convert cleanly to a swap on that sessionId
+      const existingSessId = sessionIdByDate.get(rawDate) || (validSessionIds.has(sessionId) ? sessionId : '');
+      if (existingSessId) {
+        changes.push({
+          sessionId: existingSessId,
+          date: rawDate || null,
+          action: 'swap',
+          workoutId,
+          reason: String(ch?.reason || 'Adapted by AI Coach.').trim().slice(0, 180),
+        });
+        continue;
+      }
+      if (!validAddDates.has(rawDate)) continue;
+      changes.push({
+        sessionId: `sess-${rawDate}`,
+        date: rawDate,
+        action: 'add',
+        workoutId,
+        reason: String(ch?.reason || 'Added by AI Coach.').trim().slice(0, 180),
+      });
+      continue;
+    }
+
+    const resolvedSessionId = validSessionIds.has(sessionId)
+      ? sessionId
+      : (rawDate && sessionIdByDate.get(rawDate)) || '';
+    if (!resolvedSessionId) continue;
     if (!['swap', 'skip', 'restore'].includes(action)) continue;
+
     if (action === 'swap') {
       const workoutId = String(ch?.workoutId || '');
       if (!validWorkoutIds.has(workoutId)) continue;
       changes.push({
-        sessionId,
+        sessionId: resolvedSessionId,
+        date: rawDate || null,
         action: 'swap',
         workoutId,
         reason: String(ch?.reason || 'Adapted by AI Coach.').trim().slice(0, 180),
       });
     } else {
       changes.push({
-        sessionId,
+        sessionId: resolvedSessionId,
+        date: rawDate || null,
         action,
         workoutId: null,
         reason: String(ch?.reason || (action === 'skip' ? 'Skipped by AI Coach.' : 'Restored by AI Coach.')).trim().slice(0, 180),
