@@ -134,9 +134,10 @@ export class SettingsView {
             <div class="field">
               <label for="set-smooth">Power Display Smoothing</label>
               <select class="select" id="set-smooth">
-                <option value="1" ${s.powerSmoothingSec === 1 ? 'selected' : ''}>1s (Instant)</option>
-                <option value="3" ${s.powerSmoothingSec === 3 ? 'selected' : ''}>3s Average (Recommended)</option>
-                <option value="10" ${s.powerSmoothingSec === 10 ? 'selected' : ''}>10s Average</option>
+                <option value="1" ${Number(s.powerSmoothingSec) === 1 ? 'selected' : ''}>1s (Instant)</option>
+                <option value="3" ${Number(s.powerSmoothingSec) === 3 ? 'selected' : ''}>3s Average (Recommended)</option>
+                <option value="5" ${Number(s.powerSmoothingSec) === 5 ? 'selected' : ''}>5s Average</option>
+                <option value="10" ${Number(s.powerSmoothingSec) === 10 ? 'selected' : ''}>10s Average</option>
               </select>
             </div>
             <div class="field">

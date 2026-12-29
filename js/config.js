@@ -99,7 +99,7 @@ export const DEFAULT_SETTINGS = {
   maxHr: 190,
   restingHr: 55,
   wheelCircumferenceMm: 2105, // 700x25c
-  powerSmoothingSec: 3,       // 1, 3, or 10
+  powerSmoothingSec: 3,       // 1, 3, 5, or 10
   audioCues: true,
   wakeLock: true,
   autoRideFocus: true,        // Auto-hide sidebar & scale up Ride Cockpit on Start Ride
