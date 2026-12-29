@@ -7,6 +7,7 @@ keep_vars = true
 FIREBASE_PROJECT_ID = "veloforge-f7720"
 AI_PROVIDER = "gemini"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = "gemini-3.6-flash,gemini-3.5-flash"
 WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct"
 FREE_DAILY_LIMIT = "10"
 SUPPORTER_DAILY_LIMIT = "50"

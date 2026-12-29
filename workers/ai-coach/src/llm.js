@@ -24,12 +24,27 @@ function extractJsonObject(text) {
   }
 }
 
-async function callGeminiJson(env, { systemPrompt, userPrompt, maxOutputTokens = 1400, fetchImpl = fetch }) {
-  const apiKey = env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY secret is not configured on the Cloudflare Worker.');
-  }
-  const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getGeminiModelList(env) {
+  const primary = String(env?.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+  const rawFallbacks = String(env?.GEMINI_FALLBACK_MODELS ?? 'gemini-3.6-flash,gemini-3.5-flash');
+  const fallbacks = rawFallbacks.split(',').map((s) => s.trim()).filter(Boolean);
+  return Array.from(new Set([primary, ...fallbacks].filter(Boolean)));
+}
+
+async function callSingleGeminiModel({
+  apiKey,
+  model,
+  systemPrompt,
+  userPrompt,
+  maxOutputTokens,
+  fetchImpl,
+}) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const res = await fetchImpl(url, {
@@ -55,7 +70,10 @@ async function callGeminiJson(env, { systemPrompt, userPrompt, maxOutputTokens =
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini API error (HTTP ${res.status}): ${errText.slice(0, 200)}`);
+    const err = new Error(`Gemini API error (HTTP ${res.status}): ${errText.slice(0, 200)}`);
+    err.status = res.status;
+    err.retryable = RETRYABLE_STATUSES.has(res.status) || res.status === 404;
+    throw err;
   }
 
   const data = await res.json();
@@ -64,9 +82,62 @@ async function callGeminiJson(env, { systemPrompt, userPrompt, maxOutputTokens =
   const rawText = parts.map((p) => p?.text || '').join('').trim();
   if (!rawText) {
     const finish = candidate?.finishReason || 'unknown';
-    throw new Error(`Gemini returned no content (finishReason: ${finish}).`);
+    const err = new Error(`Gemini returned no content (finishReason: ${finish}).`);
+    err.retryable = true;
+    throw err;
   }
   return extractJsonObject(rawText);
+}
+
+async function callGeminiJson(env, {
+  systemPrompt,
+  userPrompt,
+  maxOutputTokens = 1400,
+  fetchImpl = fetch,
+  retryDelayMs = 600,
+}) {
+  const apiKey = env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY secret is not configured on the Cloudflare Worker.');
+  }
+
+  const models = getGeminiModelList(env);
+  let lastErr = null;
+  let sawHighDemand = false;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    // Retry primary model once on transient 503/429 before failing over to fallback models
+    const maxAttempts = i === 0 ? 2 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        return await callSingleGeminiModel({
+          apiKey,
+          model,
+          systemPrompt,
+          userPrompt,
+          maxOutputTokens,
+          fetchImpl,
+        });
+      } catch (err) {
+        lastErr = err;
+        if (err?.status === 503 || err?.status === 429) {
+          sawHighDemand = true;
+        }
+        if (!err?.retryable) {
+          throw err;
+        }
+        if (attempt + 1 < maxAttempts && retryDelayMs > 0) {
+          await sleep(retryDelayMs);
+        }
+      }
+    }
+  }
+
+  if (sawHighDemand) {
+    throw new Error('AI Coach is experiencing temporary high demand right now. Please try again in a few seconds (no daily action was used).');
+  }
+  throw lastErr || new Error('AI Coach is temporarily unavailable. Please try again shortly.');
 }
 
 async function callWorkersAiJson(env, { systemPrompt, userPrompt, maxOutputTokens = 1400 }) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { verifyFirebaseIdToken } from '../workers/ai-coach/src/auth.js';
 import { getUserQuota } from '../workers/ai-coach/src/quota.js';
 import { verifyBmcSignature } from '../workers/ai-coach/src/bmc.js';
+import { callLlmJson } from '../workers/ai-coach/src/llm.js';
 import { handleRequest } from '../workers/ai-coach/src/index.js';
 import {
   AiCoachClient,
@@ -344,5 +345,35 @@ describe('AiCoachClient & Privacy-Safe Ride Summary', () => {
     assert.equal(res.debrief.headline, 'Strong steady effort');
     assert.equal(client.quota.remaining, 6);
     assert.equal(formatQuotaResetCountdown('2026-12-29T00:00:00.000Z', Date.parse('2026-12-28T18:30:00.000Z')), '5h 30m');
+  });
+
+  it('retries primary Gemini model on HTTP 503 and seamlessly fails over to fallback model', async () => {
+    const calledUrls = [];
+    const res = await callLlmJson(
+      {
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        GEMINI_MODEL: 'gemini-3.5-flash-lite',
+        GEMINI_FALLBACK_MODELS: 'gemini-3.6-flash,gemini-3.5-flash',
+      },
+      {
+        systemPrompt: 'sys',
+        userPrompt: 'usr',
+        retryDelayMs: 0,
+        fetchImpl: async (url) => {
+          calledUrls.push(url);
+          if (url.includes('gemini-3.5-flash-lite')) {
+            return new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }), { status: 503 });
+          }
+          return new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }),
+            { status: 200 }
+          );
+        },
+      }
+    );
+    assert.deepEqual(res, { ok: true });
+    assert.equal(calledUrls.length, 3); // 2 attempts on primary + 1 success on fallback
+    assert.ok(calledUrls[2].includes('gemini-3.6-flash'));
   });
 });
