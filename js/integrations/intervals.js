@@ -12,8 +12,10 @@ import { buildFitBytes } from '../export/fit.js';
 
 const AUTH_STORAGE_KEY = 'veloforge_intervals_auth';
 const PLAN_CACHE_KEY = 'veloforge_intervals_plan_cache_v1';
-const RECENT_CACHE_KEY = 'veloforge_intervals_recent_v1';
+const LEGACY_RECENT_CACHE_KEY = 'veloforge_intervals_recent_v1';
+const RECENT_CACHE_KEY = 'veloforge_intervals_history_v2';
 const RECENT_CACHE_TTL_MS = 30 * 60 * 1000;
+const DEFAULT_HISTORY_DAYS = 735;
 const OAUTH_PENDING_KEY = 'veloforge_intervals_oauth_pending';
 const OAUTH_TTL_MS = 15 * 60 * 1000;
 
@@ -362,6 +364,7 @@ export class IntervalsClient {
     this._savePlanCache(null);
     this._clearPendingOAuth();
     try { localStorage.removeItem(RECENT_CACHE_KEY); } catch {}
+    try { localStorage.removeItem(LEGACY_RECENT_CACHE_KEY); } catch {}
   }
 
   getCachedRecentActivities() {
@@ -377,18 +380,20 @@ export class IntervalsClient {
 
   /**
    * Fetch completed cycling activities from Intervals.icu over the last `days` days
-   * (for the indoor + outdoor 7-day weekly summary). Requires ACTIVITY:READ scope.
+   * (for weekly/monthly/yearly totals & PMC fitness trends). Requires ACTIVITY:READ scope.
    */
-  async fetchRecentActivities({ days = 7, force = false } = {}) {
+  async fetchRecentActivities({ days = DEFAULT_HISTORY_DAYS, force = false } = {}) {
     if (!this.isConnected) return { activities: [], fromCache: false };
+    const windowDays = Math.max(1, Math.round(Number(days) || DEFAULT_HISTORY_DAYS));
     const cached = this.getCachedRecentActivities();
-    if (!force && cached && Date.now() - cached.fetchedAt < RECENT_CACHE_TTL_MS) {
+    const cacheCoversWindow = Boolean(cached && (cached.windowDays || 0) >= windowDays);
+    if (!force && cacheCoversWindow && Date.now() - cached.fetchedAt < RECENT_CACHE_TTL_MS) {
       return { activities: cached.activities, fromCache: true };
     }
 
     try {
       const today = new Date();
-      const oldest = formatLocalDateYmd(addLocalDays(today, -Math.max(1, days)));
+      const oldest = formatLocalDateYmd(addLocalDays(today, -windowDays));
       const newest = formatLocalDateYmd(today);
       const qs = new URLSearchParams({ oldest, newest });
       const res = await this._apiFetch(`/api/v1/athlete/0/activities?${qs.toString()}`);
@@ -408,8 +413,10 @@ export class IntervalsClient {
         if (!Number.isFinite(startedAt)) continue;
         const durationSec = Math.max(0, Math.round(Number(a.moving_time || a.elapsed_time || 0)));
         const distanceMeters = Math.max(0, Math.round(Number(a.distance || 0)));
+        const elevationGainM = Math.max(0, Math.round(Number(a.total_elevation_gain || 0)));
         const tss = Math.max(0, Math.round(Number(a.icu_training_load || 0)));
         const npWatts = Math.round(Number(a.icu_weighted_avg_watts || a.icu_average_watts || 0));
+        const avgPower = Math.round(Number(a.icu_average_watts || 0));
         activities.push({
           source: 'intervals',
           externalId: String(a.id),
@@ -420,14 +427,21 @@ export class IntervalsClient {
           startedAt,
           durationSec,
           distanceMeters,
+          elevationGainM,
           npWatts,
+          avgPower,
           tss,
           isIndoor: Boolean(a.trainer || type === 'VirtualRide' || type === 'IndoorCycling'),
         });
       }
 
+      activities.sort((a, b) => b.startedAt - a.startedAt);
       try {
-        localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ fetchedAt: Date.now(), activities }));
+        localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({
+          fetchedAt: Date.now(),
+          windowDays,
+          activities,
+        }));
       } catch {}
       return { activities, fromCache: false };
     } catch (err) {

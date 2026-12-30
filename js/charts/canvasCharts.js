@@ -856,17 +856,181 @@ export function drawPmcChart(canvas, series = []) {
   drawLine('atl', '#f43f5e', 1.8, false);
   drawLine('ctl', '#38bdf8', 2.4, false);
 
-  // X-axis date ticks (start, mid, end)
+  // X-axis date ticks (start, quarters/mid, end)
   ctx.fillStyle = pal.label;
   ctx.textBaseline = 'top';
-  const tickIdxs = series.length >= 3
-    ? [0, Math.floor(series.length / 2), series.length - 1]
-    : [0, series.length - 1];
+  const tickCount = series.length >= 150 ? 4 : 2;
+  const tickIdxs = [];
+  for (let t = 0; t <= tickCount; t++) {
+    tickIdxs.push(Math.round((t * (series.length - 1)) / tickCount));
+  }
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   for (let t = 0; t < tickIdxs.length; t++) {
     const idx = tickIdxs[t];
     const d = series[idx]?.date || '';
-    const label = d.slice(5); // MM-DD
+    let label = d.slice(5);
+    const parts = d.split('-').map(Number);
+    if (parts.length === 3 && parts[1] >= 1 && parts[1] <= 12) {
+      label = series.length >= 180
+        ? `${months[parts[1] - 1]} '${String(parts[0]).slice(-2)}`
+        : `${months[parts[1] - 1]} ${parts[2]}`;
+    }
     ctx.textAlign = t === 0 ? 'left' : t === tickIdxs.length - 1 ? 'right' : 'center';
     ctx.fillText(label, xAt(idx), padT + plotH + 6);
+  }
+}
+
+/**
+ * Draw Weekly or Monthly Volume Trend Bar Chart (Time, Distance, Elevation, or TSS)
+ * with a 3-period moving average trend line overlay.
+ */
+export function drawVolumeTrendChart(canvas, buckets = [], { metric = 'distance', units = 'metric' } = {}) {
+  const prep = prepCanvas(canvas);
+  if (!prep || !Array.isArray(buckets) || buckets.length === 0) return;
+  const { ctx, w, h } = prep;
+  const pal = chartPalette();
+
+  const metricConfig = {
+    time: {
+      color: '#38bdf8',
+      value: (b) => (b.durationSec || 0) / 3600,
+      formatAxis: (v) => `${v >= 10 ? Math.round(v) : v.toFixed(1)}h`,
+      formatBar: (v) => (v >= 10 ? `${v.toFixed(0)}h` : `${v.toFixed(1)}h`),
+    },
+    distance: {
+      color: '#22c55e',
+      value: (b) => {
+        const km = (b.distanceMeters || 0) / 1000;
+        return units === 'imperial' ? km * 0.621371 : km;
+      },
+      formatAxis: (v) => `${Math.round(v)}${units === 'imperial' ? 'mi' : 'km'}`,
+      formatBar: (v) => (v >= 100 ? `${Math.round(v)}` : v.toFixed(0)),
+    },
+    elevation: {
+      color: '#f59e0b',
+      value: (b) => {
+        const m = b.elevationGainM || 0;
+        return units === 'imperial' ? m * 3.28084 : m;
+      },
+      formatAxis: (v) => {
+        const suffix = units === 'imperial' ? 'ft' : 'm';
+        return v >= 1000 ? `${(v / 1000).toFixed(1)}k${suffix}` : `${Math.round(v)}${suffix}`;
+      },
+      formatBar: (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`),
+    },
+    tss: {
+      color: '#c084fc',
+      value: (b) => b.tss || 0,
+      formatAxis: (v) => `${Math.round(v)}`,
+      formatBar: (v) => `${Math.round(v)}`,
+    },
+  };
+
+  const cfg = metricConfig[metric] || metricConfig.distance;
+  const values = buckets.map((b) => Math.max(0, cfg.value(b)));
+  let maxVal = Math.max(...values, 0);
+  if (maxVal <= 0) {
+    maxVal = metric === 'time' ? 4 : metric === 'tss' ? 200 : metric === 'elevation' ? 1000 : 100;
+  } else {
+    maxVal *= 1.18;
+  }
+
+  const padL = 48;
+  const padR = 14;
+  const padT = 18;
+  const padB = 26;
+  const plotW = Math.max(20, w - padL - padR);
+  const plotH = Math.max(20, h - padT - padB);
+  const baseY = padT + plotH;
+
+  // Horizontal gridlines
+  ctx.font = '10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  const gridSteps = 3;
+  for (let i = 0; i <= gridSteps; i++) {
+    const val = (maxVal * i) / gridSteps;
+    const y = baseY - (plotH * i) / gridSteps;
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+
+    ctx.fillStyle = pal.label;
+    ctx.fillText(cfg.formatAxis(val), padL - 6, y);
+  }
+
+  const slotW = plotW / buckets.length;
+  const barW = Math.max(6, Math.min(34, slotW * 0.62));
+  const barCenterX = (i) => padL + slotW * i + slotW / 2;
+
+  // Bars
+  for (let i = 0; i < buckets.length; i++) {
+    const val = values[i];
+    const isLatest = i === buckets.length - 1;
+    const cx = barCenterX(i);
+    const bh = val > 0 ? Math.max(3, (val / maxVal) * plotH) : 0;
+    const x = cx - barW / 2;
+    const y = baseY - bh;
+
+    if (bh > 0) {
+      ctx.fillStyle = hexAlpha(cfg.color, isLatest ? 0.92 : 0.56);
+      const r = Math.min(4, barW / 2, bh);
+      ctx.beginPath();
+      ctx.moveTo(x, baseY);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.lineTo(x + barW - r, y);
+      ctx.quadraticCurveTo(x + barW, y, x + barW, y + r);
+      ctx.lineTo(x + barW, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Value label above bar if room
+      if (slotW >= 32 && val > 0) {
+        ctx.fillStyle = isLatest ? pal.trace : pal.label;
+        ctx.font = '9.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(cfg.formatBar(val), cx, Math.max(padT - 2, y - 3));
+      }
+    }
+  }
+
+  // 3-period moving-average trend line
+  if (values.some((v) => v > 0) && values.length >= 3) {
+    ctx.beginPath();
+    for (let i = 0; i < values.length; i++) {
+      const start = Math.max(0, i - 2);
+      let sum = 0;
+      for (let j = start; j <= i; j++) sum += values[j];
+      const avg = sum / (i - start + 1);
+      const x = barCenterX(i);
+      const y = baseY - (avg / maxVal) * plotH;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = pal.trace;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // X-axis bucket labels (thin out automatically on narrow viewports)
+  const minLabelPx = 42;
+  const labelStride = Math.max(1, Math.ceil(minLabelPx / Math.max(1, slotW)));
+  ctx.fillStyle = pal.label;
+  ctx.font = '10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let i = 0; i < buckets.length; i++) {
+    const isLast = i === buckets.length - 1;
+    if (i % labelStride !== 0 && !isLast) continue;
+    if (!isLast && (buckets.length - 1 - i) < labelStride && slotW < minLabelPx) continue;
+    ctx.fillText(buckets[i].label || '', barCenterX(i), baseY + 7);
   }
 }

@@ -2014,6 +2014,207 @@ button, input, select, textarea {
 }
 
 /* ---------- History View ---------- */
+.history-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.history-overview-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.history-totals-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.history-totals-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.segmented.segmented-sm button {
+  padding: 4px 9px;
+  font-size: 11.5px;
+}
+
+.history-source-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.history-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.history-source-pill.source-strava {
+  background: rgba(252, 76, 2, 0.16);
+  color: #fc4c02;
+  border: 1px solid rgba(252, 76, 2, 0.35);
+}
+
+.history-source-pill.source-vf {
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.history-source-pill.source-intervals {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.32);
+}
+
+.history-notice-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.history-notice-bar.warn {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+}
+
+:root[data-theme="light"] .history-notice-bar.warn {
+  color: #b45309;
+}
+
+.history-notice-bar.info {
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--text-1);
+}
+
+.history-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-0);
+}
+
+.history-totals-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 560px;
+}
+
+.history-totals-table thead th {
+  padding: 9px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.05);
+}
+
+.history-totals-table th.num,
+.history-totals-table td.num {
+  text-align: right;
+}
+
+.history-totals-table tbody td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.history-totals-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.history-totals-table tbody tr:hover {
+  background: rgba(56, 189, 248, 0.04);
+}
+
+.ht-period-name {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text-0);
+}
+
+.ht-period-sub {
+  font-size: 11px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+.ht-val {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-0);
+  white-space: nowrap;
+}
+
+.ht-unit {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.ht-sub {
+  font-size: 11px;
+  color: var(--text-2);
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.ht-delta {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.ht-delta.up {
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.ht-delta.down {
+  color: #f97316;
+  background: rgba(249, 115, 22, 0.12);
+}
+
+.ht-delta.flat {
+  color: var(--text-2);
+}
+
+.history-fitness-strip {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 12px;
+}
+
+.history-trend-chart-wrap {
+  height: 185px;
+}
+
 .history-layout {
   display: grid;
   grid-template-columns: 360px 1fr;
@@ -2713,6 +2914,9 @@ button, input, select, textarea {
   }
   .home-cards-grid {
     grid-template-columns: 1fr;
+  }
+  .history-fitness-strip {
+    grid-template-columns: repeat(2, 1fr);
   }
   .home-action-card {
     min-height: 0;

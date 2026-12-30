@@ -6,10 +6,14 @@ import {
   formatLocalYmd,
   addDaysYmd,
   diffDaysYmd,
+  collectUnifiedRideHistory,
   computePmcSeries,
   computeAerobicDecoupling,
   computeRideCompliance,
+  computeRideTotalsTable,
+  computeVolumeTrendBuckets,
 } from '../js/training/pmc.js';
+import { normalizeStravaActivity } from '../js/integrations/strava.js';
 import {
   DEFAULT_PROGRESSION_LEVELS,
   seedProgressionLevelsFromRides,
@@ -269,5 +273,144 @@ describe('Adaptive Training Plan Generation, Post-Ride Adaptation & Safety Valid
     assert.equal(res.blocks[0].powerLow, 0.3);
     assert.equal(res.blocks[1].power, 1.1);
     assert.ok(res.warnings.length >= 2);
+  });
+});
+
+describe('Ride History Totals (Calendar vs Rolling), Strava #1 Enrichment & Volume Trends', () => {
+  it('normalizes Strava cycling activities including total_elevation_gain and filters non-cycling sports', () => {
+    const ride = normalizeStravaActivity({
+      id: 4242,
+      name: 'Morning Climb',
+      sport_type: 'Ride',
+      start_date: '2026-12-28T13:00:00Z',
+      moving_time: 3600,
+      distance: 32500,
+      total_elevation_gain: 640.6,
+      weighted_average_watts: 225,
+      average_watts: 205,
+      trainer: false,
+    }, 250);
+    assert.ok(ride);
+    assert.equal(ride.source, 'strava');
+    assert.equal(ride.elevationGainM, 641);
+    assert.equal(ride.distanceMeters, 32500);
+    assert.equal(ride.isIndoor, false);
+    assert.ok(ride.tss > 70 && ride.tss < 90);
+
+    const run = normalizeStravaActivity({
+      id: 4243,
+      sport_type: 'Run',
+      start_date: '2026-12-28T15:00:00Z',
+      moving_time: 1800,
+      distance: 5000,
+    }, 250);
+    assert.equal(run, null);
+  });
+
+  it('keeps Strava #1 while enriching missing TSS/elevation from Intervals.icu without double counting', () => {
+    const t0 = new Date(2026, 11, 29, 9, 0, 0).getTime();
+    const unified = collectUnifiedRideHistory({
+      localRides: [],
+      externalActivities: [
+        // Strava primary ride (no power meter -> tss 0)
+        {
+          source: 'strava',
+          stravaActivityId: 's555',
+          title: 'Gravel Loop',
+          startedAt: t0,
+          durationSec: 5400,
+          distanceMeters: 42000,
+          elevationGainM: 820,
+          tss: 0,
+          isIndoor: false,
+        },
+        // Same ride on Intervals.icu with HR-derived load
+        {
+          source: 'intervals',
+          intervalsActivityId: 'i999',
+          stravaActivityId: 's555',
+          title: 'Gravel Loop',
+          startedAt: t0 + 15000,
+          durationSec: 5400,
+          distanceMeters: 42000,
+          elevationGainM: 810,
+          tss: 112,
+          isIndoor: false,
+        },
+      ],
+    });
+    assert.equal(unified.length, 1);
+    assert.equal(unified[0].source, 'strava');
+    assert.equal(unified[0].elevationGainM, 820);
+    assert.equal(unified[0].tss, 112);
+  });
+
+  it('computes Calendar (This Week / This Month / YTD) and Rolling (7d / 30d / 365d) totals with indoor/outdoor filters', () => {
+    // Reference date: Wednesday Dec 30, 2026
+    const now = new Date(2026, 11, 30, 14, 0, 0);
+    const localRides = [
+      // This week (Tue Dec 29, 2026) - indoor
+      { id: 'vf-1', startedAt: new Date(2026, 11, 29, 8, 0, 0).getTime(), durationSec: 3600, distanceMeters: 30000, elevationGainM: 300, tss: 75, simulated: false },
+      // Simulated ride must be excluded
+      { id: 'vf-sim', startedAt: new Date(2026, 11, 29, 12, 0, 0).getTime(), durationSec: 3600, distanceMeters: 30000, elevationGainM: 900, tss: 100, simulated: true },
+    ];
+    const externalActivities = [
+      // Last week (Tue Dec 22, 2026) - outdoor
+      { source: 'strava', stravaActivityId: 's-1', startedAt: new Date(2026, 11, 22, 9, 0, 0).getTime(), durationSec: 7200, distanceMeters: 60000, elevationGainM: 900, tss: 130, isIndoor: false },
+      // Earlier this year (May 10, 2026) - outdoor
+      { source: 'strava', stravaActivityId: 's-2', startedAt: new Date(2026, 4, 10, 9, 0, 0).getTime(), durationSec: 10800, distanceMeters: 95000, elevationGainM: 1500, tss: 210, isIndoor: false },
+      // Prior year YTD (May 10, 2025) - outdoor
+      { source: 'intervals', intervalsActivityId: 'i-1', startedAt: new Date(2025, 4, 10, 9, 0, 0).getTime(), durationSec: 5400, distanceMeters: 50000, elevationGainM: 600, tss: 105, isIndoor: false },
+    ];
+
+    const cal = computeRideTotalsTable({ localRides, externalActivities, mode: 'calendar', filter: 'all', now });
+    assert.equal(cal.mode, 'calendar');
+    assert.equal(cal.rows.length, 3);
+    // This Week: only vf-1 (Dec 29)
+    assert.equal(cal.rows[0].rides, 1);
+    assert.equal(cal.rows[0].durationSec, 3600);
+    assert.equal(cal.rows[0].elevationGainM, 300);
+    assert.equal(cal.rows[0].prev.rides, 1); // Last week: s-1 (Dec 22)
+    assert.equal(cal.rows[0].deltas.durationPct, -50);
+    // This Month (Dec 2026): vf-1 + s-1
+    assert.equal(cal.rows[1].rides, 2);
+    assert.equal(cal.rows[1].distanceMeters, 90000);
+    assert.equal(cal.rows[1].elevationGainM, 1200);
+    // This Year (2026 YTD): vf-1 + s-1 + s-2
+    assert.equal(cal.rows[2].rides, 3);
+    assert.equal(cal.rows[2].distanceMeters, 185000);
+    assert.equal(cal.rows[2].elevationGainM, 2700);
+    assert.equal(cal.rows[2].prev.rides, 1); // 2025 YTD: i-1
+    assert.equal(cal.rows[2].deltas.distancePct, 270);
+
+    // Rolling mode: Last 7d (Dec 24..30) = vf-1, Last 30d = vf-1 + s-1, Last 365d = vf-1 + s-1 + s-2
+    const roll = computeRideTotalsTable({ localRides, externalActivities, mode: 'rolling', filter: 'all', now });
+    assert.equal(roll.mode, 'rolling');
+    assert.equal(roll.rows[0].label, 'Last 7 Days');
+    assert.equal(roll.rows[0].rides, 1);
+    assert.equal(roll.rows[1].rides, 2);
+    assert.equal(roll.rows[2].rides, 3);
+
+    // Outdoor-only filter excludes local VeloForge indoor ride
+    const outdoor = computeRideTotalsTable({ localRides, externalActivities, mode: 'calendar', filter: 'outdoor', now });
+    assert.equal(outdoor.rows[0].rides, 0);
+    assert.equal(outdoor.rows[1].rides, 1);
+    assert.equal(outdoor.rows[2].rides, 2);
+  });
+
+  it('computes 12-week and 12-month volume trend buckets accurately', () => {
+    const now = new Date(2026, 11, 30, 14, 0, 0);
+    const externalActivities = [
+      { source: 'strava', stravaActivityId: 'a1', startedAt: new Date(2026, 11, 29, 9, 0, 0).getTime(), durationSec: 3600, distanceMeters: 32000, elevationGainM: 450, tss: 70, isIndoor: false },
+      { source: 'strava', stravaActivityId: 'a2', startedAt: new Date(2026, 10, 15, 9, 0, 0).getTime(), durationSec: 5400, distanceMeters: 50000, elevationGainM: 800, tss: 110, isIndoor: false },
+    ];
+    const weekly = computeVolumeTrendBuckets({ externalActivities, bucket: 'weekly', count: 12, now });
+    assert.equal(weekly.length, 12);
+    assert.equal(weekly[11].elevationGainM, 450);
+
+    const monthly = computeVolumeTrendBuckets({ externalActivities, bucket: 'monthly', count: 12, now });
+    assert.equal(monthly.length, 12);
+    assert.equal(monthly[11].distanceMeters, 32000); // Dec 2026
+    assert.equal(monthly[10].distanceMeters, 50000); // Nov 2026
   });
 });

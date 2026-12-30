@@ -139,6 +139,7 @@ class VeloForgeApp {
     this.intervalsSyncError = null;
     this.externalActivities = [];
     this.externalNeedsReconnect = { strava: false, intervals: false };
+    this.stravaHistoryTruncated = false;
     this.externalSyncing = false;
     this.desktopUpdateInfo = null;
     this._desktopUpdateDismissed = false;
@@ -1675,55 +1676,66 @@ class VeloForgeApp {
   async disconnectStrava() {
     await this.strava.disconnect();
     this.externalNeedsReconnect.strava = false;
+    this.stravaHistoryTruncated = false;
     this._loadCachedExternalActivities();
     if (this.currentView === 'home') this.views.home.render();
+    if (this.currentView === 'history') this.views.history.render();
+    if (this.currentView === 'plan') this.views.plan.render();
     this.toast('Disconnected from Strava.', 'info');
   }
 
-  // ---- External Recent Activities (Strava + Intervals.icu for 7-day Home Summary) ----
+  // ---- External Activity History (Strava #1 + Intervals.icu for Totals & PMC) ----
   _loadCachedExternalActivities() {
-    const icu = this.intervals.isConnected ? (this.intervals.getCachedRecentActivities()?.activities || []) : [];
-    const strava = this.strava.isConnected ? (this.strava.getCachedRecentActivities()?.activities || []) : [];
-    this.externalActivities = [...icu, ...strava];
+    const stravaCache = this.strava.isConnected ? this.strava.getCachedRecentActivities() : null;
+    const icuCache = this.intervals.isConnected ? this.intervals.getCachedRecentActivities() : null;
+    this.stravaHistoryTruncated = Boolean(stravaCache?.truncated);
+    // Strava is the #1 external source; Intervals.icu fills any gaps & enriches missing TSS/elevation
+    this.externalActivities = [
+      ...(stravaCache?.activities || []),
+      ...(icuCache?.activities || []),
+    ];
   }
 
-  async syncExternalActivities({ force = false, silent = true } = {}) {
+  async syncExternalActivities({ force = false, silent = true, days = 735 } = {}) {
     if (this.externalSyncing) return;
     if (!this.strava.isConnected && !this.intervals.isConnected) {
       this.externalActivities = [];
+      this.stravaHistoryTruncated = false;
       return;
     }
 
     this.externalSyncing = true;
     if (this.currentView === 'home') this.views.home.render();
+    if (this.currentView === 'history') this.views.history.render();
 
     try {
-      const [icuRes, stravaRes] = await Promise.all([
-        this.intervals.isConnected
-          ? this.intervals.fetchRecentActivities({ days: 7, force })
-          : Promise.resolve({ activities: [] }),
+      const [stravaRes, icuRes] = await Promise.all([
         this.strava.isConnected
-          ? this.strava.fetchRecentActivities({ days: 7, ftp: this.settings.ftp || 250, force })
+          ? this.strava.fetchRecentActivities({ days, ftp: this.settings.ftp || 250, force })
+          : Promise.resolve({ activities: [], truncated: false }),
+        this.intervals.isConnected
+          ? this.intervals.fetchRecentActivities({ days, force })
           : Promise.resolve({ activities: [] }),
       ]);
 
       this.externalNeedsReconnect = {
-        intervals: Boolean(icuRes?.needsReconnect),
         strava: Boolean(stravaRes?.needsReconnect),
+        intervals: Boolean(icuRes?.needsReconnect),
       };
+      this.stravaHistoryTruncated = Boolean(stravaRes?.truncated);
 
-      // Intervals.icu listed first so its native TSS takes priority when both report the same ride
+      // Strava listed first as the #1 external source; Intervals.icu supplements gaps & enriches TSS
       this.externalActivities = [
-        ...(icuRes?.activities || []),
         ...(stravaRes?.activities || []),
+        ...(icuRes?.activities || []),
       ];
 
       if (!silent) {
         const extCount = this.externalActivities.length;
         this.toast(
           extCount > 0
-            ? `Synced ${extCount} recent ride${extCount === 1 ? '' : 's'} from connected services.`
-            : 'Weekly summary is up to date.',
+            ? `Synced ${extCount} ride${extCount === 1 ? '' : 's'} from connected services.`
+            : 'Ride totals are up to date.',
           'success'
         );
       }
@@ -1731,6 +1743,7 @@ class VeloForgeApp {
       this.externalSyncing = false;
       if (this.currentView === 'home') this.views.home.render();
       if (this.currentView === 'plan') this.views.plan.render();
+      if (this.currentView === 'history') this.views.history.render();
     }
   }
 
@@ -2358,6 +2371,8 @@ class VeloForgeApp {
     this._loadCachedExternalActivities();
     this.toast('Disconnected from Intervals.icu.', 'info');
     if (this.currentView === 'home') this.views.home.render();
+    if (this.currentView === 'history') this.views.history.render();
+    if (this.currentView === 'plan') this.views.plan.render();
     if (this.currentView === 'workouts') this.views.workouts.render();
     if (this.currentView === 'ride') this.views.ride.render();
     if (this.currentView === 'settings') this.views.settings.render();
@@ -2854,6 +2869,7 @@ class VeloForgeApp {
     this.intervalsSyncError = null;
     this.externalActivities = [];
     this.externalNeedsReconnect = { strava: false, intervals: false };
+    this.stravaHistoryTruncated = false;
     try { localStorage.removeItem('veloforge_theme'); } catch {}
 
     if (clearAllLocal) {

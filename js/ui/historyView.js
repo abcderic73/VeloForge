@@ -5,6 +5,7 @@
 import { POWER_ZONES, AI_COACH_CONFIG } from '../config.js';
 import {
   formatDuration,
+  formatDurationLong,
   formatDistance,
   formatSpeed,
   formatElevation,
@@ -13,10 +14,30 @@ import {
   getPowerZone,
   computePeakPowers,
 } from '../utils/metrics.js';
-import { drawHistoryDetailChart } from '../charts/canvasCharts.js';
+import {
+  computePmcSeries,
+  computeRideTotalsTable,
+  computeVolumeTrendBuckets,
+} from '../training/pmc.js';
+import {
+  drawHistoryDetailChart,
+  drawPmcChart,
+  drawVolumeTrendChart,
+} from '../charts/canvasCharts.js';
 import { downloadFit } from '../export/fit.js';
 import { downloadTcx } from '../export/tcx.js';
 import { isNativeAndroidApp, formatQuotaResetCountdown } from '../integrations/aiCoach.js';
+
+const TOTALS_MODE_KEY = 'veloforge_history_totals_mode';
+
+function loadSavedTotalsMode() {
+  try {
+    const v = localStorage.getItem(TOTALS_MODE_KEY);
+    return v === 'rolling' ? 'rolling' : 'calendar';
+  } catch {
+    return 'calendar';
+  }
+}
 
 export class HistoryView {
   constructor(container, app) {
@@ -26,22 +47,75 @@ export class HistoryView {
     this.includeGpsOnExport = true;
     this.debriefBusyRideId = null;
     this.debriefError = null;
+    this.totalsMode = loadSavedTotalsMode(); // 'calendar' | 'rolling' (strictly one shown at a time)
+    this.activityFilter = 'all';             // 'all' | 'indoor' | 'outdoor'
+    this.trendTab = 'pmc';                   // 'pmc' | 'weekly' | 'monthly'
+    this.pmcDays = 90;                       // 90 | 180 | 365
+    this.volumeMetric = 'distance';          // 'time' | 'distance' | 'elevation' | 'tss'
+    this.trendsExpanded = true;
   }
 
   render() {
     const rides = this.app.rides || [];
+    const extRides = this.app.externalActivities || [];
     const { units, ftp, maxHr } = this.app.settings;
+    const hasAnyExternalConnection = Boolean(this.app.strava.isConnected || this.app.intervals.isConnected);
+    const showSummaryPanel = rides.length > 0 || extRides.length > 0 || hasAnyExternalConnection;
 
-    if (rides.length === 0) {
+    if (!showSummaryPanel) {
       this.container.innerHTML = `
         <div class="empty-state">
           <h3 style="margin-top:0;color:var(--text-0)">No Recorded Rides Yet</h3>
-          <p>Start a ride (with a real BLE trainer or the built-in Simulator) and click <strong>Finish & Save</strong> to store it here.</p>
+          <p>Start a ride (with a real BLE trainer or the built-in Simulator) and click <strong>Finish &amp; Save</strong> to store it here, or connect <strong>Strava</strong> / <strong>Intervals.icu</strong> in Settings to pull in your ride totals &amp; fitness trends.</p>
           <p>Saved rides are stored locally in your browser (IndexedDB) and can be exported as <code>.fit</code> or <code>.tcx</code> files for Strava, Garmin Connect, or Intervals.icu.</p>
-          <button class="btn btn-primary" id="hv-go-ride" style="margin-top:10px">⚡ Go to Ride Dashboard</button>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-primary" id="hv-go-ride">⚡ Go to Ride Dashboard</button>
+            <button class="btn btn-ghost" id="hv-go-settings">🔗 Connect Strava / Intervals</button>
+          </div>
         </div>
       `;
-      this.container.querySelector('#hv-go-ride').addEventListener('click', () => this.app.navigate('ride'));
+      this.container.querySelector('#hv-go-ride')?.addEventListener('click', () => this.app.navigate('ride'));
+      this.container.querySelector('#hv-go-settings')?.addEventListener('click', () => this.app.navigate('settings'));
+      return;
+    }
+
+    const pmc = computePmcSeries({
+      localRides: rides,
+      externalActivities: extRides,
+      ftp: ftp || 250,
+      days: this.pmcDays,
+    });
+    const totals = computeRideTotalsTable({
+      unifiedRides: pmc.unifiedRides,
+      ftp: ftp || 250,
+      mode: this.totalsMode,
+      filter: this.activityFilter,
+    });
+    const trendBuckets = this.trendTab === 'pmc'
+      ? []
+      : computeVolumeTrendBuckets({
+          unifiedRides: pmc.unifiedRides,
+          ftp: ftp || 250,
+          bucket: this.trendTab === 'monthly' ? 'monthly' : 'weekly',
+          count: 12,
+          filter: this.activityFilter,
+        });
+
+    const summaryHtml = this._renderSummarySection({ totals, pmc, units });
+
+    if (rides.length === 0) {
+      this.container.innerHTML = `
+        <div class="history-page">
+          ${summaryHtml}
+          <div class="empty-state" style="padding:28px 20px">
+            <h3 style="margin-top:0;color:var(--text-0)">No Local VeloForge Rides Recorded Yet</h3>
+            <p>Your connected totals &amp; fitness trends appear above. Record a session on VeloForge to inspect second-by-second power/HR telemetry, peak power PRs, lap splits, and AI Coach debriefs here.</p>
+            <button class="btn btn-primary" id="hv-go-ride" style="margin-top:8px">⚡ Go to Ride Dashboard</button>
+          </div>
+        </div>
+      `;
+      this._bindSummaryEvents({ pmc, trendBuckets, units });
+      this.container.querySelector('#hv-go-ride')?.addEventListener('click', () => this.app.navigate('ride'));
       return;
     }
 
@@ -57,7 +131,10 @@ export class HistoryView {
     const lapRows = computeDisplayLapRows(selected);
 
     this.container.innerHTML = `
-      <div class="history-layout">
+      <div class="history-page">
+        ${summaryHtml}
+
+        <div class="history-layout">
         <!-- Rides List -->
         <div class="ride-list">
           ${rides.map((r) => `
@@ -261,7 +338,10 @@ export class HistoryView {
           </div>
         </div>
       </div>
+      </div>
     `;
+
+    this._bindSummaryEvents({ pmc, trendBuckets, units });
 
     requestAnimationFrame(() => {
       const canvas = this.container.querySelector('#hv-detail-chart');
@@ -378,6 +458,295 @@ export class HistoryView {
       this.selectedRideId = null;
       this.render();
     });
+  }
+
+  _renderSummarySection({ totals, pmc, units }) {
+    const cur = pmc.current;
+    const stravaConnected = this.app.strava.isConnected && !this.app.externalNeedsReconnect?.strava;
+    const intervalsConnected = this.app.intervals.isConnected && !this.app.externalNeedsReconnect?.intervals;
+    const reconnectNeeded = [
+      this.app.externalNeedsReconnect?.strava ? 'Strava' : null,
+      this.app.externalNeedsReconnect?.intervals ? 'Intervals.icu' : null,
+    ].filter(Boolean);
+
+    const sourceBadges = [];
+    if (stravaConnected) {
+      sourceBadges.push(`<span class="history-source-pill source-strava" title="Primary external ride source">Strava</span>`);
+    }
+    sourceBadges.push(`<span class="history-source-pill source-vf" title="Local VeloForge recorded rides">VeloForge</span>`);
+    if (intervalsConnected) {
+      sourceBadges.push(`<span class="history-source-pill source-intervals" title="Intervals.icu cycling activities">Intervals.icu</span>`);
+    }
+
+    const modeHint = this.totalsMode === 'calendar'
+      ? 'Calendar totals (This Week Mon–Sun, This Month, YTD) compared against prior period.'
+      : 'Rolling window totals (Last 7d, 30d, 365d) compared against the immediately preceding window.';
+
+    const avg4w = totals.weeklyAvg4w;
+    const unitDist = distUnit(units);
+
+    return `
+      <section class="history-overview-grid" aria-label="Training totals and fitness trends">
+        <!-- Weekly / Monthly / Yearly Comparison Table -->
+        <div class="card history-totals-card">
+          <div class="card-header history-totals-header">
+            <div>
+              <h3 class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span>📊 Ride Totals</span>
+                <span class="history-source-pills">${sourceBadges.join('')}</span>
+              </h3>
+              <div class="card-sub">${modeHint}</div>
+            </div>
+            <div class="history-totals-controls">
+              <div class="segmented segmented-sm" role="group" aria-label="Totals period mode">
+                <button type="button" data-totals-mode="calendar" class="${this.totalsMode === 'calendar' ? 'active' : ''}" title="This Week, This Month, Year to Date">Calendar</button>
+                <button type="button" data-totals-mode="rolling" class="${this.totalsMode === 'rolling' ? 'active' : ''}" title="Rolling 7, 30, and 365 days">Rolling</button>
+              </div>
+              <div class="segmented segmented-sm" role="group" aria-label="Ride type filter">
+                <button type="button" data-activity-filter="all" class="${this.activityFilter === 'all' ? 'active' : ''}">All</button>
+                <button type="button" data-activity-filter="indoor" class="${this.activityFilter === 'indoor' ? 'active' : ''}">Indoor</button>
+                <button type="button" data-activity-filter="outdoor" class="${this.activityFilter === 'outdoor' ? 'active' : ''}">Outdoor</button>
+              </div>
+              ${(this.app.strava.isConnected || this.app.intervals.isConnected) ? `
+                <button type="button" class="btn btn-ghost btn-sm" id="hv-btn-sync-ext" ${this.app.externalSyncing ? 'disabled' : ''}>
+                  ${this.app.externalSyncing ? 'Syncing…' : '↻ Sync'}
+                </button>
+              ` : `
+                <button type="button" class="btn btn-ghost btn-sm" id="hv-btn-connect-sources" title="Connect Strava or Intervals.icu in Settings to include outdoor &amp; multi-platform rides">
+                  + Connect Strava
+                </button>
+              `}
+            </div>
+          </div>
+
+          ${reconnectNeeded.length ? `
+            <div class="history-notice-bar warn">
+              <span>Reconnect <strong>${esc(reconnectNeeded.join(' / '))}</strong> in Settings to grant activity read permissions for full totals.</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="hv-btn-reconnect-ext">Settings →</button>
+            </div>
+          ` : ''}
+
+          ${this.app.stravaHistoryTruncated ? `
+            <div class="history-notice-bar info">
+              <span>Strava returned its 50-activity cap. Deploy the updated Strava auth Worker pagination and click <strong>↻ Sync</strong> to load full-year Strava history.</span>
+            </div>
+          ` : ''}
+
+          <div class="history-table-wrap">
+            <table class="history-totals-table">
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th class="num">Rides</th>
+                  <th class="num">Time</th>
+                  <th class="num">Distance</th>
+                  <th class="num">Elevation</th>
+                  <th class="num">TSS</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${totals.rows.map((row) => {
+                  const splitText = row.rides > 0 && row.indoorCount > 0 && row.outdoorCount > 0
+                    ? `${row.indoorCount} in · ${row.outdoorCount} out`
+                    : row.rides > 0
+                      ? (row.outdoorCount > 0 ? 'Outdoor' : 'Indoor')
+                      : '';
+                  return `
+                    <tr>
+                      <td>
+                        <div class="ht-period-name">${esc(row.label)}</div>
+                        <div class="ht-period-sub">${esc(row.sublabel)} · vs ${esc(row.prev.label)}</div>
+                      </td>
+                      <td class="num">
+                        <div class="ht-val mono">${row.rides}</div>
+                        ${splitText ? `<div class="ht-sub">${esc(splitText)}</div>` : `<div class="ht-sub">prev ${row.prev.rides}</div>`}
+                      </td>
+                      <td class="num" title="${esc(row.prev.label)}: ${formatHoursMins(row.prev.durationSec)}">
+                        <div class="ht-val mono">${formatHoursMins(row.durationSec)}</div>
+                        ${renderDeltaPill(row.deltas.durationPct, row.durationSec, row.prev.durationSec)}
+                      </td>
+                      <td class="num" title="${esc(row.prev.label)}: ${formatTotalDistance(row.prev.distanceMeters, units)} ${unitDist}">
+                        <div class="ht-val mono">${formatTotalDistance(row.distanceMeters, units)} <span class="ht-unit">${unitDist}</span></div>
+                        ${renderDeltaPill(row.deltas.distancePct, row.distanceMeters, row.prev.distanceMeters)}
+                      </td>
+                      <td class="num" title="${esc(row.prev.label)}: +${formatTotalElevation(row.prev.elevationGainM, units)}">
+                        <div class="ht-val mono">${row.elevationGainM > 0 ? `+${formatTotalElevation(row.elevationGainM, units)}` : `0 ${units === 'imperial' ? 'ft' : 'm'}`}</div>
+                        ${renderDeltaPill(row.deltas.elevationPct, row.elevationGainM, row.prev.elevationGainM)}
+                      </td>
+                      <td class="num" title="${esc(row.prev.label)}: ${row.prev.tss.toLocaleString()} TSS">
+                        <div class="ht-val mono">${row.tss.toLocaleString()}</div>
+                        ${renderDeltaPill(row.deltas.tssPct, row.tss, row.prev.tss)}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Fitness & Volume Trends Card -->
+        <div class="card history-trends-card">
+          <div class="card-header history-totals-header" style="margin-bottom:${this.trendsExpanded ? '12px' : '0'}">
+            <div>
+              <h3 class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span>📈 Fitness &amp; Volume Trends</span>
+                <span class="badge" style="background:${cur.statusColor}22;color:${cur.statusColor};border:1px solid ${cur.statusColor}55;font-size:11px">
+                  ${esc(cur.statusLabel)}
+                </span>
+              </h3>
+              <div class="card-sub">${esc(cur.advice)}</div>
+            </div>
+            <div class="history-totals-controls">
+              ${this.trendsExpanded ? `
+                <div class="segmented segmented-sm" role="group" aria-label="Trend view">
+                  <button type="button" data-trend-tab="pmc" class="${this.trendTab === 'pmc' ? 'active' : ''}">Fitness</button>
+                  <button type="button" data-trend-tab="weekly" class="${this.trendTab === 'weekly' ? 'active' : ''}">Weekly (12w)</button>
+                  <button type="button" data-trend-tab="monthly" class="${this.trendTab === 'monthly' ? 'active' : ''}">Monthly (12m)</button>
+                </div>
+                ${this.trendTab === 'pmc' ? `
+                  <div class="segmented segmented-sm" role="group" aria-label="Fitness trend window">
+                    <button type="button" data-pmc-days="90" class="${this.pmcDays === 90 ? 'active' : ''}">90d</button>
+                    <button type="button" data-pmc-days="180" class="${this.pmcDays === 180 ? 'active' : ''}">180d</button>
+                    <button type="button" data-pmc-days="365" class="${this.pmcDays === 365 ? 'active' : ''}">1y</button>
+                  </div>
+                ` : `
+                  <div class="segmented segmented-sm" role="group" aria-label="Volume trend metric">
+                    <button type="button" data-vol-metric="time" class="${this.volumeMetric === 'time' ? 'active' : ''}">Time</button>
+                    <button type="button" data-vol-metric="distance" class="${this.volumeMetric === 'distance' ? 'active' : ''}">Dist</button>
+                    <button type="button" data-vol-metric="elevation" class="${this.volumeMetric === 'elevation' ? 'active' : ''}">Elev</button>
+                    <button type="button" data-vol-metric="tss" class="${this.volumeMetric === 'tss' ? 'active' : ''}">TSS</button>
+                  </div>
+                `}
+              ` : ''}
+              <button type="button" class="btn btn-ghost btn-sm" id="hv-btn-toggle-trends" title="${this.trendsExpanded ? 'Collapse trends' : 'Expand trends'}">
+                ${this.trendsExpanded ? '▾ Hide' : '▸ Show'}
+              </button>
+            </div>
+          </div>
+
+          ${this.trendsExpanded ? `
+            <div class="metrics-strip history-fitness-strip">
+              <div class="mini-stat">
+                <div class="mini-stat-label">Fitness (CTL)</div>
+                <div class="mini-stat-value" style="color:#38bdf8">${cur.ctl.toFixed(0)}</div>
+                <div class="ht-sub">7d ramp ${cur.rampRate > 0 ? '+' : ''}${cur.rampRate.toFixed(1)}</div>
+              </div>
+              <div class="mini-stat">
+                <div class="mini-stat-label">Fatigue (ATL)</div>
+                <div class="mini-stat-value" style="color:#f43f5e">${cur.atl.toFixed(0)}</div>
+                <div class="ht-sub">7-day acute load</div>
+              </div>
+              <div class="mini-stat">
+                <div class="mini-stat-label">Form (TSB)</div>
+                <div class="mini-stat-value" style="color:${cur.tsb >= -10 ? '#22c55e' : cur.tsb >= -22 ? '#f59e0b' : '#ef4444'}">
+                  ${cur.tsb > 0 ? '+' : ''}${cur.tsb.toFixed(0)}
+                </div>
+                <div class="ht-sub">CTL − ATL</div>
+              </div>
+              <div class="mini-stat">
+                <div class="mini-stat-label">4-Wk Weekly Avg</div>
+                <div class="mini-stat-value">${formatHoursMins(avg4w.durationSec)}</div>
+                <div class="ht-sub">${formatTotalDistance(avg4w.distanceMeters, units)} ${unitDist} · ${avg4w.tss} TSS</div>
+              </div>
+            </div>
+
+            <div class="plan-pmc-chart-wrap history-trend-chart-wrap">
+              <canvas id="hv-trend-chart"></canvas>
+            </div>
+
+            <div class="chart-legend" style="margin-top:8px;justify-content:flex-end">
+              ${this.trendTab === 'pmc' ? `
+                <span class="legend-item"><span class="legend-swatch" style="background:#38bdf8"></span>Fitness (CTL)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#f43f5e"></span>Fatigue (ATL)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#22c55e"></span>Form (TSB)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:rgba(148,163,184,0.5)"></span>Daily TSS</span>
+              ` : `
+                <span class="legend-item"><span class="legend-swatch" style="background:${volumeMetricColor(this.volumeMetric)}"></span>${volumeMetricLabel(this.volumeMetric)}</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:var(--text-0)"></span>3-Period Trend</span>
+              `}
+            </div>
+          ` : ''}
+        </div>
+      </section>
+    `;
+  }
+
+  _bindSummaryEvents({ pmc, trendBuckets, units }) {
+    this.container.querySelectorAll('[data-totals-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.totalsMode === 'rolling' ? 'rolling' : 'calendar';
+        if (next === this.totalsMode) return;
+        this.totalsMode = next;
+        try { localStorage.setItem(TOTALS_MODE_KEY, next); } catch {}
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('[data-activity-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.activityFilter || 'all';
+        if (next === this.activityFilter) return;
+        this.activityFilter = next;
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('[data-trend-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.trendTab || 'pmc';
+        if (next === this.trendTab) return;
+        this.trendTab = next;
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('[data-pmc-days]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = Number(btn.dataset.pmcDays) || 90;
+        if (next === this.pmcDays) return;
+        this.pmcDays = next;
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('[data-vol-metric]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.volMetric || 'distance';
+        if (next === this.volumeMetric) return;
+        this.volumeMetric = next;
+        this.render();
+      });
+    });
+
+    this.container.querySelector('#hv-btn-toggle-trends')?.addEventListener('click', () => {
+      this.trendsExpanded = !this.trendsExpanded;
+      this.render();
+    });
+
+    this.container.querySelector('#hv-btn-sync-ext')?.addEventListener('click', () => {
+      this.app.syncExternalActivities({ force: true, silent: false });
+    });
+
+    this.container.querySelector('#hv-btn-connect-sources')?.addEventListener('click', () => {
+      this.app.navigate('settings');
+    });
+
+    this.container.querySelector('#hv-btn-reconnect-ext')?.addEventListener('click', () => {
+      this.app.navigate('settings');
+    });
+
+    if (this.trendsExpanded) {
+      requestAnimationFrame(() => {
+        const canvas = this.container.querySelector('#hv-trend-chart');
+        if (!canvas) return;
+        if (this.trendTab === 'pmc') {
+          drawPmcChart(canvas, pmc.series);
+        } else {
+          drawVolumeTrendChart(canvas, trendBuckets, { metric: this.volumeMetric, units });
+        }
+      });
+    }
   }
 
   _renderCoachDebriefCard(ride) {
@@ -503,6 +872,59 @@ function computePowerZoneDistribution(samples, ftp) {
     c.pct = (c.sec / total) * 100;
   }
   return counts;
+}
+
+function formatHoursMins(seconds) {
+  const s = Math.max(0, Math.round(seconds || 0));
+  if (s === 0) return '0m';
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.round((s % 3600) / 60);
+  if (hrs > 0) {
+    const adjHrs = mins === 60 ? hrs + 1 : hrs;
+    const adjMins = mins === 60 ? 0 : mins;
+    return adjMins > 0 ? `${adjHrs.toLocaleString()}h ${adjMins}m` : `${adjHrs.toLocaleString()}h`;
+  }
+  return formatDurationLong(s);
+}
+
+function formatTotalDistance(meters, units = 'metric') {
+  const km = Math.max(0, Number(meters || 0)) / 1000;
+  const val = units === 'imperial' ? km * 0.621371 : km;
+  if (val >= 1000) return Math.round(val).toLocaleString();
+  if (val >= 100) return val.toFixed(0);
+  return val.toFixed(1);
+}
+
+function formatTotalElevation(meters, units = 'metric') {
+  const m = Math.max(0, Number(meters || 0));
+  if (units === 'imperial') {
+    return `${Math.round(m * 3.28084).toLocaleString()} ft`;
+  }
+  return `${Math.round(m).toLocaleString()} m`;
+}
+
+function renderDeltaPill(pct, cur, prev) {
+  if (pct == null) {
+    if (cur > 0 && prev === 0) return `<div class="ht-delta flat">New</div>`;
+    return `<div class="ht-delta flat">—</div>`;
+  }
+  const cls = pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
+  const sign = pct > 0 ? '+' : '';
+  return `<div class="ht-delta ${cls}">${sign}${pct}%</div>`;
+}
+
+function volumeMetricColor(metric) {
+  if (metric === 'time') return '#38bdf8';
+  if (metric === 'elevation') return '#f59e0b';
+  if (metric === 'tss') return '#c084fc';
+  return '#22c55e';
+}
+
+function volumeMetricLabel(metric) {
+  if (metric === 'time') return 'Ride Time';
+  if (metric === 'elevation') return 'Elevation Gain';
+  if (metric === 'tss') return 'Training Load (TSS)';
+  return 'Distance';
 }
 
 function esc(s = '') {

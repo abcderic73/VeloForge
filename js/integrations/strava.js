@@ -11,8 +11,13 @@ import { computeTSS } from '../utils/metrics.js';
 
 const STORAGE_KEY = 'veloforge_strava_auth';
 const STATE_KEY = 'veloforge_strava_oauth_state';
-const RECENT_CACHE_KEY = 'veloforge_strava_recent_v1';
+const LEGACY_RECENT_CACHE_KEY = 'veloforge_strava_recent_v1';
+const RECENT_CACHE_KEY = 'veloforge_strava_history_v2';
 const RECENT_CACHE_TTL_MS = 30 * 60 * 1000;
+const FULL_BACKFILL_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_HISTORY_DAYS = 735;
+const MAX_HISTORY_PAGES = 6;
+const STRAVA_PAGE_SIZE = 200;
 
 const STRAVA_CYCLING_TYPES = new Set([
   'Ride',
@@ -35,6 +40,37 @@ export function buildStravaDescription(ride) {
   if (ride?.np) lines.push(`NP: ${Math.round(ride.np)}W`);
   if (ride?.tss) lines.push(`TSS: ${Math.round(ride.tss)}`);
   return lines.join('\n');
+}
+
+export function normalizeStravaActivity(a, ftp = 250) {
+  if (!a) return null;
+  const sport = String(a.sport_type || a.type || '');
+  if (!STRAVA_CYCLING_TYPES.has(sport)) return null;
+  const startedAt = Date.parse(a.start_date || a.start_date_local || '');
+  if (!Number.isFinite(startedAt)) return null;
+  const durationSec = Math.max(0, Math.round(Number(a.moving_time || a.elapsed_time || 0)));
+  const distanceMeters = Math.max(0, Math.round(Number(a.distance || 0)));
+  const elevationGainM = Math.max(0, Math.round(Number(a.total_elevation_gain || 0)));
+  const npWatts = Number(a.weighted_average_watts || a.average_watts || 0);
+  const avgPower = Number(a.average_watts || 0);
+  const tss = npWatts > 0 && durationSec > 0 && ftp > 0
+    ? computeTSS(durationSec, npWatts, ftp)
+    : 0;
+  return {
+    source: 'strava',
+    externalId: String(a.id),
+    stravaActivityId: String(a.id),
+    externalRef: String(a.external_id || ''),
+    title: String(a.name || 'Strava Ride'),
+    startedAt,
+    durationSec,
+    distanceMeters,
+    elevationGainM,
+    npWatts: npWatts > 0 ? Math.round(npWatts) : 0,
+    avgPower: avgPower > 0 ? Math.round(avgPower) : 0,
+    tss,
+    isIndoor: Boolean(a.trainer || sport === 'VirtualRide'),
+  };
 }
 
 export class StravaClient {
@@ -254,6 +290,7 @@ export class StravaClient {
     this._saveAuth(null);
     try { localStorage.removeItem(STATE_KEY); } catch {}
     try { localStorage.removeItem(RECENT_CACHE_KEY); } catch {}
+    try { localStorage.removeItem(LEGACY_RECENT_CACHE_KEY); } catch {}
     if (deauthorize && token) {
       try {
         await fetch(workerEndpoint('/deauthorize'), {
@@ -276,66 +313,144 @@ export class StravaClient {
   }
 
   /**
-   * Fetch recent cycling activities (indoor + outdoor) from Strava via the Cloudflare Worker
-   * for the rolling weekly summary. Cached locally for 30 minutes to protect API rate limits.
+   * Fetch cycling activities (indoor + outdoor) from Strava via the Cloudflare Worker
+   * for weekly/monthly/yearly totals and PMC fitness trends.
+   * Performs an initial paginated backfill (up to ~2 years, per_page=200) and then
+   * lightweight incremental syncs on subsequent refreshes to protect API rate limits.
    */
-  async fetchRecentActivities({ days = 7, ftp = 250, force = false } = {}) {
-    if (!this.isConnected) return { activities: [], fromCache: false };
+  async fetchRecentActivities({ days = DEFAULT_HISTORY_DAYS, ftp = 250, force = false } = {}) {
+    if (!this.isConnected) return { activities: [], fromCache: false, truncated: false };
+    const windowDays = Math.max(1, Math.round(Number(days) || DEFAULT_HISTORY_DAYS));
     const cached = this.getCachedRecentActivities();
-    if (!force && cached && Date.now() - cached.fetchedAt < RECENT_CACHE_TTL_MS) {
-      return { activities: cached.activities, fromCache: true };
+    const cacheCoversWindow = Boolean(cached && (cached.windowDays || 0) >= windowDays);
+
+    if (!force && cacheCoversWindow && Date.now() - cached.fetchedAt < RECENT_CACHE_TTL_MS) {
+      return {
+        activities: cached.activities,
+        fromCache: true,
+        truncated: Boolean(cached.truncated),
+      };
     }
 
     try {
       const accessToken = await this.getValidAccessToken();
-      const afterSec = Math.floor((Date.now() - Math.max(1, days) * 24 * 60 * 60 * 1000) / 1000);
-      const res = await fetch(workerEndpoint(`/activities?after=${afterSec}&per_page=30`), {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
+      const nowMs = Date.now();
+      const cutoffMs = nowMs - windowDays * 24 * 60 * 60 * 1000;
+      const fullAfterSec = Math.floor(cutoffMs / 1000);
 
-      if (res.status === 401 || res.status === 403) {
-        return { activities: [], needsReconnect: true };
-      }
-      if (!res.ok) {
-        return { activities: cached?.activities || [], error: `HTTP ${res.status}` };
+      // Use fast 1-page incremental sync if a non-truncated full backfill succeeded recently
+      const canIncremental = Boolean(
+        cacheCoversWindow
+        && !cached.truncated
+        && cached.activities.length > 0
+        && cached.fullBackfillAt
+        && (nowMs - cached.fullBackfillAt) < FULL_BACKFILL_TTL_MS
+      );
+
+      let afterSec = fullAfterSec;
+      let maxPages = MAX_HISTORY_PAGES;
+      if (canIncremental) {
+        let newestMs = 0;
+        for (const item of cached.activities) {
+          if (item.startedAt > newestMs) newestMs = item.startedAt;
+        }
+        if (newestMs > 0) {
+          // Overlap by 14 days so late edits or recently uploaded rides are captured
+          afterSec = Math.max(fullAfterSec, Math.floor((newestMs - 14 * 24 * 60 * 60 * 1000) / 1000));
+          maxPages = 2;
+        }
       }
 
-      const raw = await res.json().catch(() => []);
-      const list = Array.isArray(raw) ? raw : [];
-      const activities = [];
-      for (const a of list) {
-        if (!a) continue;
-        const sport = String(a.sport_type || a.type || '');
-        if (!STRAVA_CYCLING_TYPES.has(sport)) continue;
-        const startedAt = Date.parse(a.start_date || a.start_date_local || '');
-        if (!Number.isFinite(startedAt)) continue;
-        const durationSec = Math.max(0, Math.round(Number(a.moving_time || a.elapsed_time || 0)));
-        const distanceMeters = Math.max(0, Math.round(Number(a.distance || 0)));
-        const npWatts = Number(a.weighted_average_watts || a.average_watts || 0);
-        const tss = npWatts > 0 && durationSec > 0 && ftp > 0
-          ? computeTSS(durationSec, npWatts, ftp)
-          : 0;
-        activities.push({
-          source: 'strava',
-          externalId: String(a.id),
-          stravaActivityId: String(a.id),
-          externalRef: String(a.external_id || ''),
-          title: String(a.name || 'Strava Ride'),
-          startedAt,
-          durationSec,
-          distanceMeters,
-          npWatts: npWatts > 0 ? Math.round(npWatts) : 0,
-          tss,
-          isIndoor: Boolean(a.trainer || sport === 'VirtualRide'),
+      const fetched = [];
+      const seenRawIds = new Set();
+      let truncated = false;
+
+      for (let page = 1; page <= maxPages; page++) {
+        const qs = new URLSearchParams({
+          after: String(afterSec),
+          per_page: String(STRAVA_PAGE_SIZE),
         });
+        if (page > 1) qs.set('page', String(page));
+
+        const res = await fetch(workerEndpoint(`/activities?${qs.toString()}`), {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          return { activities: [], needsReconnect: true, truncated: false };
+        }
+        if (!res.ok) {
+          if (page > 1 && fetched.length > 0) break;
+          return {
+            activities: cached?.activities || [],
+            error: `HTTP ${res.status}`,
+            truncated: Boolean(cached?.truncated),
+          };
+        }
+
+        const raw = await res.json().catch(() => []);
+        const list = Array.isArray(raw) ? raw : [];
+        if (list.length === 0) break;
+
+        let newRawCount = 0;
+        for (const a of list) {
+          if (!a || a.id == null) continue;
+          const idStr = String(a.id);
+          if (seenRawIds.has(idStr)) continue;
+          seenRawIds.add(idStr);
+          newRawCount++;
+          const normalized = normalizeStravaActivity(a, ftp);
+          if (normalized) fetched.push(normalized);
+        }
+
+        // Guard against an older Worker that ignores `page` and repeats page 1
+        if (page > 1 && newRawCount === 0) {
+          truncated = true;
+          break;
+        }
+
+        // If fewer than 50 returned (below even legacy worker cap), we reached the end.
+        // If exactly 50 returned, probe page 2 once to detect whether the worker is capped at 50.
+        if (list.length < 50) break;
+        if (list.length < STRAVA_PAGE_SIZE && list.length !== 50) break;
       }
 
+      let merged = fetched;
+      if (canIncremental) {
+        const byId = new Map();
+        for (const item of cached.activities) {
+          if (item && item.startedAt >= cutoffMs) {
+            byId.set(String(item.stravaActivityId || item.externalId), item);
+          }
+        }
+        for (const item of fetched) {
+          byId.set(String(item.stravaActivityId || item.externalId), item);
+        }
+        merged = Array.from(byId.values());
+      }
+
+      merged = merged
+        .filter((a) => a && a.startedAt >= cutoffMs)
+        .sort((a, b) => b.startedAt - a.startedAt);
+
+      const cachePayload = {
+        fetchedAt: nowMs,
+        fullBackfillAt: canIncremental ? cached.fullBackfillAt : nowMs,
+        windowDays,
+        truncated,
+        activities: merged,
+      };
       try {
-        localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ fetchedAt: Date.now(), activities }));
+        localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify(cachePayload));
       } catch {}
-      return { activities, fromCache: false };
+
+      return { activities: merged, fromCache: false, truncated };
     } catch (err) {
-      return { activities: cached?.activities || [], error: err?.message || 'Offline' };
+      return {
+        activities: cached?.activities || [],
+        error: err?.message || 'Offline',
+        truncated: Boolean(cached?.truncated),
+      };
     }
   }
 

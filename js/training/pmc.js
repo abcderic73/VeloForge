@@ -57,33 +57,36 @@ export function collectUnifiedRideHistory({
   ftp = 250,
 } = {}) {
   const entries = [];
-  const seenStravaIds = new Set();
-  const seenIntervalsIds = new Set();
-  const seenLocalIds = new Set();
+  const byStravaId = new Map();
+  const byIntervalsId = new Map();
+  const byLocalId = new Map();
 
   for (const r of localRides || []) {
     if (!r || r.simulated) continue;
     const startedAt = Number(r.startedAt || 0);
     if (!startedAt) continue;
-    if (r.id) seenLocalIds.add(String(r.id));
-    if (r.stravaActivityId) seenStravaIds.add(String(r.stravaActivityId));
-    if (r.intervalsActivityId) seenIntervalsIds.add(String(r.intervalsActivityId));
 
     const tss = Math.max(0, Number(r.tss || 0));
-    entries.push({
+    const entry = {
       id: r.id || `local-${startedAt}`,
       source: 'veloforge',
+      title: String(r.title || 'Indoor Ride'),
       startedAt,
       dateYmd: formatLocalYmd(new Date(startedAt)),
       durationSec: Math.max(0, Number(r.durationSec || 0)),
       distanceMeters: Math.max(0, Number(r.distanceMeters || 0)),
+      elevationGainM: Math.max(0, Math.round(Number(r.elevationGainM || 0))),
       tss,
       np: Number(r.np || 0),
       avgPower: Number(r.avgPower || 0),
       rpe: r.rpe ?? null,
       workoutId: r.workoutId || null,
       isIndoor: true,
-    });
+    };
+    entries.push(entry);
+    if (r.id) byLocalId.set(String(r.id), entry);
+    if (r.stravaActivityId) byStravaId.set(String(r.stravaActivityId), entry);
+    if (r.intervalsActivityId) byIntervalsId.set(String(r.intervalsActivityId), entry);
   }
 
   for (const ext of externalActivities || []) {
@@ -91,42 +94,55 @@ export function collectUnifiedRideHistory({
     const startedAt = Number(ext.startedAt || 0);
     if (!startedAt) continue;
 
-    if (ext.stravaActivityId && seenStravaIds.has(String(ext.stravaActivityId))) continue;
-    if (ext.intervalsActivityId && seenIntervalsIds.has(String(ext.intervalsActivityId))) continue;
-    if (ext.externalRef) {
-      const m = String(ext.externalRef).match(/veloforge_([^.]+)/i);
-      if (m && seenLocalIds.has(m[1])) continue;
-    }
-
-    const overlapsExisting = entries.some((e) => Math.abs(e.startedAt - startedAt) <= 180 * 1000);
-    if (overlapsExisting) {
-      if (ext.stravaActivityId) seenStravaIds.add(String(ext.stravaActivityId));
-      if (ext.intervalsActivityId) seenIntervalsIds.add(String(ext.intervalsActivityId));
-      continue;
-    }
-
-    if (ext.stravaActivityId) seenStravaIds.add(String(ext.stravaActivityId));
-    if (ext.intervalsActivityId) seenIntervalsIds.add(String(ext.intervalsActivityId));
-
     let tss = Math.max(0, Number(ext.tss || 0));
     if (!tss && ext.npWatts > 0 && ext.durationSec > 0 && ftp > 0) {
       tss = computeTSS(ext.durationSec, ext.npWatts, ftp);
     }
+    const elevationGainM = Math.max(0, Math.round(Number(ext.elevationGainM || 0)));
+    const distanceMeters = Math.max(0, Number(ext.distanceMeters || 0));
 
-    entries.push({
-      id: ext.id || `ext-${startedAt}`,
+    let matched = null;
+    if (ext.stravaActivityId && byStravaId.has(String(ext.stravaActivityId))) {
+      matched = byStravaId.get(String(ext.stravaActivityId));
+    } else if (ext.intervalsActivityId && byIntervalsId.has(String(ext.intervalsActivityId))) {
+      matched = byIntervalsId.get(String(ext.intervalsActivityId));
+    } else if (ext.externalRef) {
+      const m = String(ext.externalRef).match(/veloforge_([^.]+)/i);
+      if (m && byLocalId.has(m[1])) matched = byLocalId.get(m[1]);
+    }
+    if (!matched) {
+      matched = entries.find((e) => Math.abs(e.startedAt - startedAt) <= 180 * 1000) || null;
+    }
+
+    if (matched) {
+      if (ext.stravaActivityId) byStravaId.set(String(ext.stravaActivityId), matched);
+      if (ext.intervalsActivityId) byIntervalsId.set(String(ext.intervalsActivityId), matched);
+      // Enrich missing metrics from secondary source without double-counting the ride
+      if (!matched.tss && tss > 0) matched.tss = tss;
+      if (!matched.elevationGainM && elevationGainM > 0) matched.elevationGainM = elevationGainM;
+      if (!matched.distanceMeters && distanceMeters > 0) matched.distanceMeters = distanceMeters;
+      continue;
+    }
+
+    const entry = {
+      id: ext.id || ext.externalId || `ext-${startedAt}`,
       source: ext.source || 'external',
+      title: String(ext.title || 'Ride'),
       startedAt,
       dateYmd: formatLocalYmd(new Date(startedAt)),
       durationSec: Math.max(0, Number(ext.durationSec || 0)),
-      distanceMeters: Math.max(0, Number(ext.distanceMeters || 0)),
+      distanceMeters,
+      elevationGainM,
       tss,
       np: Number(ext.npWatts || 0),
       avgPower: Number(ext.avgPower || 0),
       rpe: null,
       workoutId: null,
       isIndoor: Boolean(ext.isIndoor),
-    });
+    };
+    entries.push(entry);
+    if (ext.stravaActivityId) byStravaId.set(String(ext.stravaActivityId), entry);
+    if (ext.intervalsActivityId) byIntervalsId.set(String(ext.intervalsActivityId), entry);
   }
 
   entries.sort((a, b) => a.startedAt - b.startedAt);
@@ -417,4 +433,307 @@ export function computeRideCompliance(ride, workout = null, ftp = 250) {
     aerobicDecouplingPct,
     status,
   };
+}
+
+// ============================================================================
+// Weekly / Monthly / Yearly Ride Totals & Volume Trend Buckets
+// ============================================================================
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function startOfLocalDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+}
+
+function endOfLocalDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+}
+
+function startOfLocalWeekMonday(date) {
+  const d = startOfLocalDay(date);
+  const offsetFromMon = (d.getDay() + 6) % 7; // Mon=0 .. Sun=6
+  d.setDate(d.getDate() - offsetFromMon);
+  return d;
+}
+
+function filterUnifiedByActivityType(entries, filter = 'all') {
+  if (filter === 'indoor') return entries.filter((e) => e.isIndoor);
+  if (filter === 'outdoor') return entries.filter((e) => !e.isIndoor);
+  return entries;
+}
+
+function aggregateRange(entries, startMs, endMs) {
+  let rides = 0;
+  let indoorCount = 0;
+  let outdoorCount = 0;
+  let durationSec = 0;
+  let distanceMeters = 0;
+  let elevationGainM = 0;
+  let tss = 0;
+  const sources = { veloforge: 0, strava: 0, intervals: 0 };
+
+  for (const e of entries) {
+    if (e.startedAt < startMs || e.startedAt > endMs) continue;
+    rides += 1;
+    if (e.isIndoor) indoorCount += 1;
+    else outdoorCount += 1;
+    durationSec += e.durationSec || 0;
+    distanceMeters += e.distanceMeters || 0;
+    elevationGainM += e.elevationGainM || 0;
+    tss += e.tss || 0;
+    if (e.source === 'veloforge') sources.veloforge += 1;
+    else if (e.source === 'strava') sources.strava += 1;
+    else if (e.source === 'intervals') sources.intervals += 1;
+  }
+
+  return {
+    rides,
+    indoorCount,
+    outdoorCount,
+    durationSec: Math.round(durationSec),
+    distanceMeters: Math.round(distanceMeters),
+    elevationGainM: Math.round(elevationGainM),
+    tss: Math.round(tss),
+    sources,
+  };
+}
+
+function computePctDelta(cur, prev) {
+  if (!Number.isFinite(prev) || prev <= 0) return null;
+  return Math.round(((cur - prev) / prev) * 100);
+}
+
+/**
+ * Compute Weekly / Monthly / Yearly comparison table rows in either:
+ *  - 'calendar': This Week (Mon-Sun), This Month, This Year (YTD)
+ *  - 'rolling':  Last 7 Days, Last 30 Days, Last 365 Days
+ * Deduplicated across VeloForge, Strava (#1 external), and Intervals.icu.
+ */
+export function computeRideTotalsTable({
+  localRides = [],
+  externalActivities = [],
+  unifiedRides = null,
+  ftp = 250,
+  mode = 'calendar',
+  filter = 'all',
+  now = new Date(),
+} = {}) {
+  const refDate = now instanceof Date ? now : new Date(now);
+  const allUnified = Array.isArray(unifiedRides)
+    ? unifiedRides
+    : collectUnifiedRideHistory({ localRides, externalActivities, ftp });
+  const filtered = filterUnifiedByActivityType(allUnified, filter);
+
+  const todayEndMs = endOfLocalDay(refDate).getTime();
+  const todayStart = startOfLocalDay(refDate);
+
+  let defs;
+  if (mode === 'rolling') {
+    const startOfOffsetDay = (offset) => {
+      const d = new Date(todayStart.getTime());
+      d.setDate(d.getDate() + offset);
+      return d.getTime();
+    };
+    const endOfOffsetDay = (offset) => {
+      const d = new Date(todayStart.getTime());
+      d.setDate(d.getDate() + offset);
+      return endOfLocalDay(d).getTime();
+    };
+
+    defs = [
+      {
+        key: 'week',
+        label: 'Last 7 Days',
+        sublabel: 'Rolling 7d',
+        startMs: startOfOffsetDay(-6),
+        endMs: todayEndMs,
+        prevLabel: 'Prior 7d',
+        prevStartMs: startOfOffsetDay(-13),
+        prevEndMs: endOfOffsetDay(-7),
+      },
+      {
+        key: 'month',
+        label: 'Last 30 Days',
+        sublabel: 'Rolling 30d',
+        startMs: startOfOffsetDay(-29),
+        endMs: todayEndMs,
+        prevLabel: 'Prior 30d',
+        prevStartMs: startOfOffsetDay(-59),
+        prevEndMs: endOfOffsetDay(-30),
+      },
+      {
+        key: 'year',
+        label: 'Last 365 Days',
+        sublabel: 'Rolling 365d',
+        startMs: startOfOffsetDay(-364),
+        endMs: todayEndMs,
+        prevLabel: 'Prior 365d',
+        prevStartMs: startOfOffsetDay(-729),
+        prevEndMs: endOfOffsetDay(-365),
+      },
+    ];
+  } else {
+    // Calendar mode: This Week (Mon-Sun), This Month, This Year (YTD)
+    const thisWeekStart = startOfLocalWeekMonday(refDate);
+    const prevWeekStart = new Date(thisWeekStart.getTime());
+    prevWeekStart.setDate(prevWeekStart.getDate() - 7);
+    const prevWeekEndMs = thisWeekStart.getTime() - 1;
+
+    const thisMonthStart = new Date(refDate.getFullYear(), refDate.getMonth(), 1, 0, 0, 0, 0);
+    const prevMonthStart = new Date(refDate.getFullYear(), refDate.getMonth() - 1, 1, 0, 0, 0, 0);
+    const prevMonthEndMs = thisMonthStart.getTime() - 1;
+
+    const thisYear = refDate.getFullYear();
+    const thisYearStart = new Date(thisYear, 0, 1, 0, 0, 0, 0);
+    const prevYearStart = new Date(thisYear - 1, 0, 1, 0, 0, 0, 0);
+    // Match the same calendar month/day in the previous year for apples-to-apples YTD comparison
+    const prevYearSameDayEnd = endOfLocalDay(
+      new Date(
+        thisYear - 1,
+        refDate.getMonth(),
+        Math.min(refDate.getDate(), new Date(thisYear - 1, refDate.getMonth() + 1, 0).getDate())
+      )
+    );
+
+    const monthName = `${SHORT_MONTHS[refDate.getMonth()]} ${thisYear}`;
+    const prevMonthName = `${SHORT_MONTHS[prevMonthStart.getMonth()]} ${prevMonthStart.getFullYear()}`;
+    const weekStartLabel = `${SHORT_MONTHS[thisWeekStart.getMonth()]} ${thisWeekStart.getDate()}`;
+
+    defs = [
+      {
+        key: 'week',
+        label: 'This Week',
+        sublabel: `Since Mon ${weekStartLabel}`,
+        startMs: thisWeekStart.getTime(),
+        endMs: todayEndMs,
+        prevLabel: 'Last Week',
+        prevStartMs: prevWeekStart.getTime(),
+        prevEndMs: prevWeekEndMs,
+      },
+      {
+        key: 'month',
+        label: 'This Month',
+        sublabel: monthName,
+        startMs: thisMonthStart.getTime(),
+        endMs: todayEndMs,
+        prevLabel: prevMonthName,
+        prevStartMs: prevMonthStart.getTime(),
+        prevEndMs: prevMonthEndMs,
+      },
+      {
+        key: 'year',
+        label: 'This Year (YTD)',
+        sublabel: `${thisYear} to date`,
+        startMs: thisYearStart.getTime(),
+        endMs: todayEndMs,
+        prevLabel: `${thisYear - 1} YTD`,
+        prevStartMs: prevYearStart.getTime(),
+        prevEndMs: prevYearSameDayEnd.getTime(),
+      },
+    ];
+  }
+
+  const rows = defs.map((def) => {
+    const cur = aggregateRange(filtered, def.startMs, def.endMs);
+    const prev = aggregateRange(filtered, def.prevStartMs, def.prevEndMs);
+    return {
+      key: def.key,
+      label: def.label,
+      sublabel: def.sublabel,
+      ...cur,
+      prev: {
+        label: def.prevLabel,
+        rides: prev.rides,
+        durationSec: prev.durationSec,
+        distanceMeters: prev.distanceMeters,
+        elevationGainM: prev.elevationGainM,
+        tss: prev.tss,
+      },
+      deltas: {
+        durationPct: computePctDelta(cur.durationSec, prev.durationSec),
+        distancePct: computePctDelta(cur.distanceMeters, prev.distanceMeters),
+        elevationPct: computePctDelta(cur.elevationGainM, prev.elevationGainM),
+        tssPct: computePctDelta(cur.tss, prev.tss),
+      },
+    };
+  });
+
+  // Rolling 28-day weekly average (for fitness & volume context strip)
+  const d28 = new Date(todayStart.getTime());
+  d28.setDate(d28.getDate() - 27);
+  const last28 = aggregateRange(filtered, d28.getTime(), todayEndMs);
+  const weeklyAvg4w = {
+    rides: Number((last28.rides / 4).toFixed(1)),
+    durationSec: Math.round(last28.durationSec / 4),
+    distanceMeters: Math.round(last28.distanceMeters / 4),
+    elevationGainM: Math.round(last28.elevationGainM / 4),
+    tss: Math.round(last28.tss / 4),
+  };
+
+  // Source totals across the widest active row (year)
+  const yearRow = rows[rows.length - 1];
+  const sourceCounts = yearRow?.sources || { veloforge: 0, strava: 0, intervals: 0 };
+
+  return {
+    mode: mode === 'rolling' ? 'rolling' : 'calendar',
+    filter,
+    rows,
+    weeklyAvg4w,
+    sourceCounts,
+    totalUnifiedCount: allUnified.length,
+    filteredCount: filtered.length,
+  };
+}
+
+/**
+ * Compute weekly or monthly volume buckets for trend bar charts
+ * (Time, Distance, Elevation, TSS).
+ */
+export function computeVolumeTrendBuckets({
+  localRides = [],
+  externalActivities = [],
+  unifiedRides = null,
+  ftp = 250,
+  bucket = 'weekly',
+  count = 12,
+  filter = 'all',
+  now = new Date(),
+} = {}) {
+  const refDate = now instanceof Date ? now : new Date(now);
+  const allUnified = Array.isArray(unifiedRides)
+    ? unifiedRides
+    : collectUnifiedRideHistory({ localRides, externalActivities, ftp });
+  const filtered = filterUnifiedByActivityType(allUnified, filter);
+  const n = Math.max(2, Math.min(24, Math.trunc(count || 12)));
+  const buckets = [];
+
+  if (bucket === 'monthly') {
+    for (let i = n - 1; i >= 0; i--) {
+      const start = new Date(refDate.getFullYear(), refDate.getMonth() - i, 1, 0, 0, 0, 0);
+      const end = new Date(refDate.getFullYear(), refDate.getMonth() - i + 1, 0, 23, 59, 59, 999);
+      const agg = aggregateRange(filtered, start.getTime(), end.getTime());
+      const yrSuffix = start.getMonth() === 0 || i === n - 1 ? ` '${String(start.getFullYear()).slice(-2)}` : '';
+      buckets.push({
+        key: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`,
+        label: `${SHORT_MONTHS[start.getMonth()]}${yrSuffix}`,
+        ...agg,
+      });
+    }
+  } else {
+    const curWeekStart = startOfLocalWeekMonday(refDate);
+    for (let i = n - 1; i >= 0; i--) {
+      const start = new Date(curWeekStart.getTime());
+      start.setDate(start.getDate() - i * 7);
+      const end = new Date(start.getTime());
+      end.setDate(end.getDate() + 6);
+      const agg = aggregateRange(filtered, start.getTime(), endOfLocalDay(end).getTime());
+      buckets.push({
+        key: formatLocalYmd(start),
+        label: `${SHORT_MONTHS[start.getMonth()]} ${start.getDate()}`,
+        ...agg,
+      });
+    }
+  }
+
+  return buckets;
 }
