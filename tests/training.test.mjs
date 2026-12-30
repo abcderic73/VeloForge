@@ -113,6 +113,18 @@ describe('PMC (CTL / ATL / TSB) & Ride Physiology Math', () => {
     );
     assert.equal(failed.status, 'struggled');
     assert.ok(failed.scorePct < 68);
+
+    // Ramp tests naturally end at exhaustion + cooldown and must not be penalized as 'struggled'
+    const rampWorkout = BUILTIN_WORKOUTS.find((w) => w.id === 'builtin-ramp-test');
+    assert.ok(rampWorkout);
+    const rampSamples = Array.from({ length: 1140 }, (_, t) => ({ t, p: 200, tgt: 200, hr: 165 }));
+    const rampComp = computeRideCompliance(
+      { durationSec: 1140, np: 200, tss: 25, samples: rampSamples },
+      rampWorkout,
+      250
+    );
+    assert.equal(rampComp.status, 'completed');
+    assert.ok(rampComp.scorePct >= 90, `expected high ramp compliance, got ${rampComp.scorePct}`);
   });
 });
 

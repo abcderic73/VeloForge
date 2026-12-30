@@ -202,6 +202,7 @@ class VeloForgeApp {
           this.markLap('workout', nextSegment?.label || '', { silent: true });
         }
       },
+      onRampEnd: (info) => this._onRampTestEnded(info),
       onComplete: () => {
         this.toast('Workout complete! Great job — click Finish & Save when ready.', 'success');
       },
@@ -872,7 +873,17 @@ class VeloForgeApp {
     let spd = Math.max(0, tel.speedKmh || 0);
 
     if (this.workoutEngine.hasWorkout) {
-      wState = this.workoutEngine.tickSecond();
+      const hasPowerSource = Boolean(
+        tel.powerSource ||
+        status.trainer?.connected ||
+        status.power?.connected ||
+        status.simulatorRunning
+      );
+      wState = this.workoutEngine.tickSecond({
+        power: p,
+        cadence: cad,
+        hasPowerSource,
+      });
     } else if (this.routeEngine.hasRoute) {
       const res = this.routeEngine.tickSecond(p);
       if (res) {
@@ -965,9 +976,10 @@ class VeloForgeApp {
       const pLive = Math.round(tel.power || 0);
       const cLive = Math.round(tel.cadence || 0);
       const isRouteCoasting = Boolean(this.routeEngine.hasRoute && this.routeEngine.getCurrentState()?.isCoasting);
+      const isRampTestActiveStep = Boolean(this.workoutEngine.isInRampTestPhase);
 
       if (!this.ride.paused) {
-        if (pLive <= 2 && cLive <= 2 && !isRouteCoasting) {
+        if (pLive <= 2 && cLive <= 2 && !isRouteCoasting && !isRampTestActiveStep) {
           this._zeroEffortSec += 1;
           if (this._zeroEffortSec >= 5) {
             this.ride.paused = true;
@@ -1058,6 +1070,13 @@ class VeloForgeApp {
         elapsedSec: this.workoutEngine.elapsedSec,
         biasPct: this.workoutEngine.biasPct,
         ergEnabled: this.workoutEngine.ergEnabled,
+        ...(this.workoutEngine.isRampTest && this.workoutEngine.rampTestEnded ? {
+          segments: this.workoutEngine.segments,
+          rampTestEnded: true,
+          rampEndReason: this.workoutEngine.rampEndReason,
+          rampEstimatedFtp: this.workoutEngine.rampEstimatedFtp,
+          rampPeak1mWatts: this.workoutEngine.rampPeak1mWatts,
+        } : {}),
       };
     } else if (this.routeEngine.hasRoute) {
       const rt = this.routeEngine.route;
@@ -1183,12 +1202,7 @@ class VeloForgeApp {
 
     if (draft.workoutState?.workout) {
       this.workoutEngine.load(draft.workoutState.workout);
-      this.workoutEngine.elapsedSec = Math.max(
-        0,
-        Math.min(Number(draft.workoutState.elapsedSec) || 0, this.workoutEngine.totalDuration)
-      );
-      this.workoutEngine.biasPct = draft.workoutState.biasPct || 100;
-      this.workoutEngine.ergEnabled = draft.workoutState.ergEnabled !== false;
+      this.workoutEngine.restoreDraftState(draft.workoutState);
       this.devices.mode = this.workoutEngine.ergEnabled ? 'erg' : this.devices.mode;
     } else if (draft.routeState) {
       const rs = draft.routeState;
@@ -2443,6 +2457,56 @@ class VeloForgeApp {
   skipInterval(dir) {
     this.workoutEngine.skipInterval(dir);
     this.views.ride.render();
+  }
+
+  endRampTestToCooldown() {
+    if (!this.ride.active || !this.workoutEngine.isInRampTestPhase) return;
+    if (this.workoutEngine.endRampTestToCooldown('manual')) {
+      this.views.ride.render({ forceCharts: true });
+      if (this.miniHud?.isOpen) this.miniHud.update();
+    }
+  }
+
+  _onRampTestEnded({ reason, cooldownDuration } = {}) {
+    this._zeroEffortSec = 0;
+
+    const est = estimateFtpFromRide(
+      {
+        title: this.workoutEngine.workout?.name || 'FTP Ramp Test',
+        samples: this.ride.samples,
+      },
+      {
+        workout: this.workoutEngine.workout,
+        currentFtp: this.settings.ftp || 250,
+      }
+    );
+
+    if (est?.estimatedFtp) {
+      this.workoutEngine.rampEstimatedFtp = est.estimatedFtp;
+      this.workoutEngine.rampPeak1mWatts = est.peakWatts;
+    }
+
+    const mins = Math.max(1, Math.round((cooldownDuration || 300) / 60));
+    const prefix = reason === 'manual' ? 'Ramp Test ended' : 'Ramp Test complete';
+    if (est?.estimatedFtp) {
+      this.toast(
+        `${prefix}! Est. FTP: ${est.estimatedFtp} W (75% of ${est.peakWatts} W 1m peak) — entering ${mins}-min recovery cooldown.`,
+        'success'
+      );
+    } else {
+      this.toast(
+        `${prefix} — dropping into ${mins}-min recovery cooldown.`,
+        'info'
+      );
+    }
+
+    this._checkpointActiveRide(true);
+    if (this.currentView === 'ride') {
+      this.views.ride.render({ forceCharts: true });
+    }
+    if (this.miniHud?.isOpen) {
+      this.miniHud.update();
+    }
   }
 
   // ---- Workouts & Settings Management ----

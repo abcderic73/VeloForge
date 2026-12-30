@@ -91,6 +91,30 @@
   background: linear-gradient(90deg, rgba(2, 132, 199, 0.1), rgba(255, 255, 255, 0.96));
 }
 
+:root[data-theme="light"] .interval-banner.ramp-warning {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(255, 255, 255, 0.96));
+  border-color: rgba(217, 119, 6, 0.55);
+}
+
+:root[data-theme="light"] .interval-banner.ramp-warning .interval-message {
+  color: #b45309;
+}
+
+:root[data-theme="light"] .interval-banner.ramp-cooldown {
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.14), rgba(255, 255, 255, 0.96));
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+:root[data-theme="light"] .interval-banner.ramp-cooldown .interval-message {
+  color: #047857;
+}
+
+:root[data-theme="light"] .btn-warning {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(217, 119, 6, 0.45);
+  color: #b45309;
+}
+
 :root[data-theme="light"] .interval-message {
   color: #0369a1;
 }
@@ -990,6 +1014,16 @@ button, input, select, textarea {
   background: rgba(239, 68, 68, 0.28);
 }
 
+.btn-warning {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fcd34d;
+}
+
+.btn-warning:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.28);
+}
+
 .btn-strava {
   background: #FC4C02;
   color: #ffffff;
@@ -1657,6 +1691,27 @@ button, input, select, textarea {
   border: 1px solid rgba(56, 189, 248, 0.3);
   border-radius: var(--radius-md);
   padding: 12px 18px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.interval-banner.ramp-warning {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.2), rgba(15, 22, 35, 0.94));
+  border-color: rgba(245, 158, 11, 0.7);
+}
+
+.interval-banner.ramp-warning .interval-message {
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.interval-banner.ramp-cooldown {
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.18), rgba(15, 22, 35, 0.92));
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.interval-banner.ramp-cooldown .interval-message {
+  color: #6ee7b7;
+  font-weight: 600;
 }
 
 .interval-now-name {

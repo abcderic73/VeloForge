@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { expandWorkoutBlocks, parseWorkoutFile, serializeToZWO } from '../js/workouts/parser.js';
-import { WorkoutEngine } from '../js/workouts/engine.js';
+import { WorkoutEngine, isRampTestWorkout, RAMP_FAILURE_CONFIG } from '../js/workouts/engine.js';
 import { BUILTIN_WORKOUTS } from '../js/workouts/library.js';
 import { convertIntervalsEventToWorkout } from '../js/integrations/intervals.js';
 
@@ -118,6 +118,165 @@ describe('WorkoutEngine', () => {
     for (let i = 0; i < 5; i++) engine.tickSecond();
     assert.equal(completed, true);
     assert.equal(engine.getCurrentState().completed, true);
+  });
+
+  it('auto-ends FTP Ramp Test into 5-min cooldown on pedaling stop / collapse, preserving timeline alignment', () => {
+    const rampWorkout = BUILTIN_WORKOUTS.find((w) => w.id === 'builtin-ramp-test');
+    assert.ok(rampWorkout);
+    assert.equal(isRampTestWorkout(rampWorkout), true);
+
+    const targets = [];
+    const rampEnds = [];
+    let completed = false;
+    const engine = new WorkoutEngine({
+      getFtp: () => 200,
+      onTargetChange: (t) => targets.push(t),
+      onRampEnd: (info) => rampEnds.push(info),
+      onComplete: () => { completed = true; },
+    });
+    engine.load(rampWorkout);
+
+    // During 5-min warmup (300s), dropping power to 0W must NOT trigger ramp failure
+    for (let i = 0; i < 10; i++) {
+      engine.tickSecond({ power: 0, cadence: 0, hasPowerSource: true });
+    }
+    assert.equal(engine.rampTestEnded, false);
+    assert.equal(engine.isInRampTestPhase, false);
+
+    // Complete rest of warmup smoothly with cadence reported
+    for (let i = 10; i < 300; i++) {
+      engine.tickSecond({ power: 92, cadence: 88, hasPowerSource: true });
+    }
+    assert.equal(engine.isInRampTestPhase, true);
+
+    // Ride 3 full steps + 20s into Step 4 smoothly on target
+    for (let i = 0; i < 200; i++) {
+      const tgt = engine.getCurrentState().targetWatts;
+      engine.tickSecond({ power: tgt, cadence: 90, hasPowerSource: true });
+    }
+    assert.equal(engine.rampTestEnded, false);
+    assert.equal(engine.elapsedSec, 500);
+
+    // Stop pedaling -> 4s of countdown warnings, then 5th second transitions to 5-min cooldown
+    for (let i = 1; i < RAMP_FAILURE_CONFIG.collapseSec; i++) {
+      const st = engine.tickSecond({ power: 0, cadence: 0, hasPowerSource: true });
+      assert.equal(engine.rampTestEnded, false);
+      assert.equal(st.rampTest.warningCountdownSec, RAMP_FAILURE_CONFIG.collapseSec - i);
+      assert.equal(st.rampTest.warningReason, 'collapse');
+    }
+
+    const afterEnd = engine.tickSecond({ power: 0, cadence: 0, hasPowerSource: true });
+    assert.equal(engine.rampTestEnded, true);
+    assert.equal(rampEnds.length, 1);
+    assert.equal(rampEnds[0].reason, 'collapse');
+    assert.equal(rampEnds[0].cooldownDuration, 300);
+    assert.equal(afterEnd.segment.type, 'cooldown');
+    assert.equal(afterEnd.segRemaining, 300);
+    assert.equal(afterEnd.targetWatts, 90); // 45% of 200W
+    assert.equal(targets[targets.length - 1].targetWatts, 90);
+    assert.equal(engine.totalDuration, engine.elapsedSec + 300);
+
+    // Verify all truncated + cooldown segments remain strictly contiguous
+    for (let i = 1; i < engine.segments.length; i++) {
+      assert.equal(engine.segments[i].startSec, engine.segments[i - 1].endSec);
+    }
+
+    // Complete 5-min cooldown cleanly
+    for (let i = 0; i < 300; i++) {
+      engine.tickSecond({ power: 80, cadence: 82, hasPowerSource: true });
+    }
+    assert.equal(completed, true);
+  });
+
+  it('auto-ends FTP Ramp Test on sustained <85% power with step-entry grace and recovery reset', () => {
+    const rampWorkout = BUILTIN_WORKOUTS.find((w) => w.id === 'builtin-ramp-test');
+    const rampEnds = [];
+    const engine = new WorkoutEngine({
+      getFtp: () => 200,
+      onRampEnd: (info) => rampEnds.push(info),
+    });
+    engine.load(rampWorkout);
+
+    // Jump through warmup cleanly
+    for (let i = 0; i < 300; i++) {
+      engine.tickSecond({ power: 92, cadence: 90, hasPowerSource: true });
+    }
+
+    // Step-entry grace: first 4 seconds at 78% target should not increment lowPowerSec
+    for (let i = 0; i < 4; i++) {
+      const tgt = engine.getCurrentState().targetWatts;
+      engine.tickSecond({ power: Math.round(tgt * 0.78), cadence: 85, hasPowerSource: true });
+    }
+    assert.equal(engine.getCurrentState().rampTest.lowPowerSec, 0);
+
+    // Wait 1 more second past grace, then struggle for 4s and recover -> counter resets
+    const tgt1 = engine.getCurrentState().targetWatts;
+    engine.tickSecond({ power: tgt1, cadence: 88, hasPowerSource: true });
+    for (let i = 0; i < 4; i++) {
+      engine.tickSecond({ power: Math.round(tgt1 * 0.78), cadence: 80, hasPowerSource: true });
+    }
+    assert.equal(engine.getCurrentState().rampTest.lowPowerSec, 4);
+    engine.tickSecond({ power: Math.round(tgt1 * 0.95), cadence: 88, hasPowerSource: true });
+    assert.equal(engine.getCurrentState().rampTest.lowPowerSec, 0);
+    assert.equal(engine.getCurrentState().rampTest.warningCountdownSec, null);
+
+    // Sustained 9s at 75% target triggers low-power auto-cooldown
+    for (let i = 0; i < RAMP_FAILURE_CONFIG.lowPowerSec; i++) {
+      const tgt = engine.getCurrentState().targetWatts;
+      engine.tickSecond({ power: Math.round(tgt * 0.75), cadence: 78, hasPowerSource: true });
+    }
+    assert.equal(engine.rampTestEnded, true);
+    assert.equal(rampEnds.length, 1);
+    assert.equal(rampEnds[0].reason, 'low-power');
+    assert.equal(engine.getCurrentState().segment.type, 'cooldown');
+  });
+
+  it('does not false-trigger cadence collapse for power-only riders or without a power source, and supports manual end + draft restore', () => {
+    const rampWorkout = BUILTIN_WORKOUTS.find((w) => w.id === 'builtin-ramp-test');
+    const engine = new WorkoutEngine({ getFtp: () => 250 });
+    engine.load(rampWorkout);
+
+    // Manual end during warmup is a no-op
+    assert.equal(engine.endRampTestToCooldown('manual'), false);
+
+    // Advance past warmup with no power source connected -> never auto-ends
+    for (let i = 0; i < 320; i++) {
+      engine.tickSecond({ power: 0, cadence: 0, hasPowerSource: false });
+    }
+    assert.equal(engine.rampTestEnded, false);
+
+    // Power-only rider (cadence always 0, hitting target watts) -> never false-triggers
+    for (let i = 0; i < 20; i++) {
+      const tgt = engine.getCurrentState().targetWatts;
+      engine.tickSecond({ power: tgt, cadence: 0, hasPowerSource: true });
+    }
+    assert.equal(engine.rampTestEnded, false);
+
+    // Manual end transitions immediately to 5-min cooldown
+    assert.equal(engine.endRampTestToCooldown('manual'), true);
+    assert.equal(engine.rampTestEnded, true);
+    assert.equal(engine.rampEndReason, 'manual');
+    engine.rampEstimatedFtp = 265;
+    engine.rampPeak1mWatts = 353;
+
+    // Draft restore preserves truncated cooldown segments and estimated FTP
+    const restored = new WorkoutEngine({ getFtp: () => 250 });
+    restored.load(rampWorkout);
+    restored.restoreDraftState({
+      segments: engine.segments,
+      elapsedSec: engine.elapsedSec + 30,
+      biasPct: 100,
+      ergEnabled: true,
+      rampTestEnded: true,
+      rampEndReason: 'manual',
+      rampEstimatedFtp: 265,
+      rampPeak1mWatts: 353,
+    });
+    const st = restored.getCurrentState();
+    assert.equal(st.segment.type, 'cooldown');
+    assert.equal(st.segRemaining, 270);
+    assert.equal(st.rampTest.ended, true);
+    assert.equal(st.rampTest.estimatedFtp, 265);
   });
 });
 

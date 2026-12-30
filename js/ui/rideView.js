@@ -120,7 +120,8 @@ export class RideView {
           </div>
           <div class="interval-next">
             <div id="rv-seg-next">Next: —</div>
-            <div style="margin-top:6px;display:flex;gap:6px;justify-content:flex-end">
+            <div style="margin-top:6px;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
+              <button class="btn btn-sm btn-warning hidden" id="rv-btn-end-ramp" title="End FTP Ramp Test now and drop straight into 5-min recovery cooldown">✓ End Test → Cooldown</button>
               <button class="btn btn-sm btn-ghost" id="rv-btn-prev" title="Previous / Restart Interval">⏮ Prev</button>
               <button class="btn btn-sm btn-ghost" id="rv-btn-next" title="Skip to Next Interval">Skip ⏭</button>
             </div>
@@ -422,6 +423,7 @@ export class RideView {
       segMsg: q('rv-seg-msg'),
       segRem: q('rv-seg-rem'),
       segNext: q('rv-seg-next'),
+      btnEndRamp: q('rv-btn-end-ramp'),
       btnPrev: q('rv-btn-prev'),
       btnNext: q('rv-btn-next'),
       routeHud: q('rv-route-hud'),
@@ -541,6 +543,7 @@ export class RideView {
     e.btnStart.addEventListener('click', () => this.app.startOrResumeRide());
     e.btnPause.addEventListener('click', () => this.app.pauseRide());
     e.btnFinish.addEventListener('click', () => this.app.promptFinishRide());
+    e.btnEndRamp.addEventListener('click', () => this.app.endRampTestToCooldown());
     e.btnPrev.addEventListener('click', () => this.app.skipInterval(-1));
     e.btnNext.addEventListener('click', () => this.app.skipInterval(1));
     e.btnDisablePassive.addEventListener('click', () => this.app.togglePassiveDualRecord(false));
@@ -720,16 +723,33 @@ export class RideView {
 
     // Interval banner
     if (hasWorkout && wState) {
+      const ramp = wState.rampTest;
+      const isRampWarn = Boolean(ramp?.warningCountdownSec != null);
+      const isRampCooldown = Boolean(ramp?.ended && !wState.completed);
+
       e.intervalBanner.classList.remove('hidden');
+      e.intervalBanner.classList.toggle('ramp-warning', isRampWarn);
+      e.intervalBanner.classList.toggle('ramp-cooldown', !isRampWarn && isRampCooldown);
+      e.btnEndRamp.classList.toggle('hidden', !(ride.active && ramp?.activeStep));
+
       e.segName.textContent = wState.segment.label;
-      e.segMsg.textContent = wState.segment.message
-        || (wState.segment.freeRide ? 'Free Ride block — pick your own effort' : `Target: ${wState.targetWatts} W (${Math.round(wState.targetFraction * 100)}% FTP)`);
+      if (isRampWarn) {
+        const why = ramp.warningReason === 'collapse' ? 'Pedaling/power dropped' : 'Power below target';
+        e.segMsg.textContent = `⚠️ ${why} — entering recovery cooldown in ${ramp.warningCountdownSec}s… (push to keep going)`;
+      } else if (isRampCooldown && ramp.estimatedFtp) {
+        e.segMsg.textContent = `✅ Ramp Test complete! Est. FTP: ${ramp.estimatedFtp} W (75% of ${ramp.peak1mWatts} W 1m peak) — spin easy to recover.`;
+      } else {
+        e.segMsg.textContent = wState.segment.message
+          || (wState.segment.freeRide ? 'Free Ride block — pick your own effort' : `Target: ${wState.targetWatts} W (${Math.round(wState.targetFraction * 100)}% FTP)`);
+      }
       e.segRem.textContent = formatDuration(wState.segRemaining);
       e.segNext.textContent = wState.nextSegment
         ? `Next: ${wState.nextSegment.label}${wState.nextTargetWatts ? ` (${wState.nextTargetWatts} W)` : ''}`
         : 'Final segment — finish strong!';
     } else {
       e.intervalBanner.classList.add('hidden');
+      e.intervalBanner.classList.remove('ramp-warning', 'ramp-cooldown');
+      e.btnEndRamp.classList.add('hidden');
     }
 
     // Route HUD & Virtual Gearbox

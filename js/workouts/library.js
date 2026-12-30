@@ -1917,7 +1917,7 @@ export const BUILTIN_WORKOUTS = [
     category: 'Test',
     level: null,
     author: 'VeloForge',
-    description: '1-minute steps increasing by 6% FTP from 46% until exhaustion. Estimated FTP ≈ 75% of your best 1-min power.',
+    description: '1-minute steps increasing by 6% FTP from 46% until exhaustion — automatically transitions into a 5-min recovery cooldown when power can no longer be held. Estimated FTP ≈ 75% of your best 1-min power.',
     builtin: true,
     blocks: [
       { type: 'steady', duration: 300, power: 0.46, label: 'Warmup', message: 'Relax and spin smoothly before steps begin.' },

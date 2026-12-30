@@ -307,7 +307,13 @@ export class MiniHudController {
       this._els.target.textContent = ws?.targetWatts
         ? `Target ${ws.targetWatts} W (${workoutEngine.biasPct}%)`
         : 'Free Ride Block';
-      this._els.seg.textContent = ws?.segment?.label || workoutEngine.workout.name;
+      if (ws?.rampTest?.warningCountdownSec != null) {
+        this._els.seg.textContent = `⚠ Recovery cooldown in ${ws.rampTest.warningCountdownSec}s`;
+      } else if (ws?.rampTest?.ended && ws?.rampTest?.estimatedFtp) {
+        this._els.seg.textContent = `${ws?.segment?.label || 'Cooldown'} • Est. FTP ${ws.rampTest.estimatedFtp} W`;
+      } else {
+        this._els.seg.textContent = ws?.segment?.label || workoutEngine.workout.name;
+      }
     } else if (routeEngine.hasRoute) {
       const rs = routeEngine.getCurrentState();
       const sign = rs.roadGradePct > 0 ? '+' : '';

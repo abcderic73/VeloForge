@@ -399,6 +399,23 @@ export function computeRideCompliance(ride, workout = null, ftp = 250) {
     }
   }
 
+  // FTP Ramp Tests are designed to end at exhaustion (plus cooldown) rather than
+  // riding all 18 steps to 154% FTP — don't penalize durationRatio once past warmup + steps.
+  const isRampTest = workout.id === 'builtin-ramp-test' || /\bramp\s*test\b/i.test(String(workout.name || ''));
+  if (isRampTest && actualDuration >= 480) {
+    const adherencePct = targetSamples >= 60
+      ? Math.max(70, Math.min(100, Math.round((onTargetSum / targetSamples) * 100)))
+      : 100;
+    return {
+      scorePct: adherencePct,
+      durationRatio: Number(durationRatio.toFixed(2)),
+      powerRatio: Number(powerRatio.toFixed(2)),
+      tssRatio: planned.tss > 0 ? Number((actualTss / planned.tss).toFixed(2)) : null,
+      aerobicDecouplingPct,
+      status: 'completed',
+    };
+  }
+
   const durScore = Math.min(1, durationRatio / 0.92); // >=92% duration gets full duration credit
   const pwrScore = powerRatio >= 0.92 && powerRatio <= 1.12
     ? 1
